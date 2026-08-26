@@ -9,6 +9,12 @@
 
 ## Current state (26 Aug 2026)
 
+### Heartbeat period setting (`0.8.2-p101` / m30)
+
+SETTINGS_SYNC v7 adds `heartbeat_period_s` (2 or 4). Phone send interval follows
+the synced value; watch stale/drop stay wall-clock (~4 s / ~10 s). Watch row
+**Heartbeat**; companion Watch settings **Link heartbeat**.
+
 ### Calendar / notif full-screen popups + universal SHORT (`0.8.2-p99` / m28)
 
 Watch settings **Cal popup** / **Notif popup** (SETTINGS_SYNC v6). Calendar

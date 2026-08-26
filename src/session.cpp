@@ -452,15 +452,17 @@ void Manager::tick(std::uint32_t now_ms) {
   // (slate::time::mono_ms). Do not feed micros()/1000 here — that wrapped near
   // 4.29e6 ms and made (500 - 4294000) look like a multi-day stall.
   const std::uint32_t elapsed = now_ms - last_hb_ms_;
-  const std::uint32_t misses = elapsed / sdp::kHeartbeatPeriodMs;
-  if (misses >= sdp::kHeartbeatDropMisses) {
+  // Wall-clock thresholds so changing the phone's send period (2 s vs 4 s)
+  // does not stretch dead-link detection. Miss counts were tied to period and
+  // would have doubled latency when the user picked 4 s.
+  if (elapsed >= sdp::kHeartbeatDropMs) {
     if (hooks_.log) {
-      hooks_.log("session: 5 missed heartbeats — pop remote", hooks_.ctx);
+      hooks_.log("session: heartbeat timeout — pop remote", hooks_.ctx);
     }
     pop_remote_all(sdp::session_end_reason::TIMEOUT, true);
     return;
   }
-  if (misses >= sdp::kHeartbeatStaleMisses) {
+  if (elapsed >= sdp::kHeartbeatStaleMs) {
     enter_stale();
   }
 }

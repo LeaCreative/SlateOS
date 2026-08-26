@@ -830,11 +830,17 @@ std::size_t build_settings(W& w, const ViewModel& vm) {
         *value = st.settings.calendar_popup ? "On" : "Off";
         *pal = st.settings.calendar_popup ? kPalOn : kPalOff;
         break;
-      default:
+      case 10u:
         *id = local::kSettingNotifPopup;
         *label = "Notif popup";
         *value = st.settings.notif_fullscreen ? "On" : "Off";
         *pal = st.settings.notif_fullscreen ? kPalOn : kPalOff;
+        break;
+      default:
+        *id = local::kSettingHeartbeat;
+        *label = "Heartbeat";
+        *value = (st.settings.heartbeat_period_s == 4u) ? "4s" : "2s";
+        *pal = kPalVar;
         break;
     }
   };

@@ -25,7 +25,7 @@ Forgot your phone? No worry? SlateOS supports watch face, step counter and heart
 
 Navigation: Swipe left for the app launcher, right for settings. I always found using settings on a smartwatch cumbersome, so the watch settings are available both on the watch and in the companion app.
 
-The phone pushes display lists over Bluetooth; the watch renders them and returns element-level input. A local resilient core (face, steps, settings, sleep/wake, OTA) keeps working with no phone attached. The watch never executes code received over BLE — display lists are data only.
+The phone pushes display lists over Bluetooth; the watch renders them and returns element-level input. A local resilient core (face, steps, settings, sleep/wake, OTA) keeps working with no phone attached. The watch never executes code received over BLE - display lists are data only.
 
 Notifications: Swipe down on the watch face to open the notifications list.
 
@@ -47,7 +47,7 @@ If needed, holding the button reboots the PineTime. The InfiniTime bootloader is
 | **MCU** | Nordic nRF52832 (Cortex-M4F, 512 KB flash, 64 KB RAM) |
 | **Firmware** | FreeRTOS + NimBLE + LittleFS + MCUBoot, C++17 |
 | **Companion** | Kotlin, Jetpack Compose, raw `android.bluetooth`, JS sub-apps in V8 |
-| **Protocol** | SDP (Slate Display Protocol) — see `slate-implementation-roadmap.md` §4 |
+| **Protocol** | SDP (Slate Display Protocol) - see `slate-implementation-roadmap.md` §4 |
 
 ## What’s in the box
 
@@ -64,16 +64,19 @@ bootloader/       MCUBoot / key notes for sealed installs
 **Highlights (today)**
 
 - Sealed install from InfiniTime via Nordic legacy DFU
-- Updates over SDP OTA
-- Local face (time, steps, optional heart-rate BPM), scrollable settings
-- Customisable colour scheme! 
+- Updates over SDP OTA (Slate to Slate)
+- Local face (time, date, steps, optional heart-rate BPM, battery)
+- Bidirectional watch settings (synced with the companion): wake modes, display timeout, colours, Vibrations, optional calendar / notification popups, link heartbeat (2 s / 4 s)
+- Customisable colour scheme
 - Raise-to-wake and shake-to-wake, each with three sensitivity settings
-- Tap-twice-to-wake
-- Notifications
-- Phone compositor + JS sub-apps (timer, map, navigation demos, …)
-- Dual 240×8 tile renderer — no full framebuffer (RAM hard limit)
-- Sub-apps for turn-by-turn nav, weather, buzz the phone, Local Map, media control, RSS news reader,
-- Sub-app repository in companion app with sub-app settings
+- Tap-twice-to-wake; display sleep with configurable timeout
+- Notification shade (swipe down); optional full-screen ALERT popups
+- Calendar EVENT overlays when Cal popup is enabled (phone schedules from CalendarContract)
+- Incoming-call display overlay (caller label; display-only)
+- Phone compositor + JS sub-apps (timer, map, navigation demos, and more)
+- Dual 240×8 tile renderer - no full framebuffer (RAM hard limit)
+- Bundled sub-apps: turn-by-turn nav, weather, vibrate, Local Map, media control, RSS news, camera, and more
+- Sub-app repository in the companion with per-app settings
 
 Capability map: [`docs/capabilities.md`](docs/capabilities.md).
 
@@ -106,7 +109,7 @@ cmake --build build/dfu --target slate_dfu
 Copy-Item -Force build/dfu/slate-dfu.zip releases/slate-dfu.zip
 ```
 
-Output: `build/dfu/slate-dfu.zip` (and the tracked copy under `releases/`). Flash while InfiniTime (or recovery) is running — see [`docs/flash-sealed.md`](docs/flash-sealed.md). Once Slate is running, prefer in-app **Update Slate firmware (SDP OTA)**.
+Output: `build/dfu/slate-dfu.zip` (and the tracked copy under `releases/`). Flash while InfiniTime (or recovery) is running - see [`docs/flash-sealed.md`](docs/flash-sealed.md). Once Slate is running, prefer in-app **Update Slate firmware (SDP OTA)**.
 
 ### Host tests (no hardware)
 
@@ -152,7 +155,7 @@ Low-level bring-up and recovery lean on [InfiniTime](https://github.com/InfiniTi
 
 This is an active research and product bring-up tree. Expect sharp edges; prefer the docs above and [`docs/issue-prompts-open.md`](docs/issue-prompts-open.md) over guessing.
 
-Hardware pinout and hard constraints are authoritative in [`CLAUDE.md`](CLAUDE.md) — do not invent alternate SPI/I2C wiring.
+Hardware pinout and hard constraints are authoritative in [`CLAUDE.md`](CLAUDE.md) - do not invent alternate SPI/I2C wiring.
 
 ## License
 

@@ -996,6 +996,10 @@ bool Core::on_tap_elem(std::uint16_t elem_id) {
       local_state().settings.notif_fullscreen =
           local_state().settings.notif_fullscreen ? 0u : 1u;
       break;
+    case local::kSettingHeartbeat:
+      local_state().settings.heartbeat_period_s =
+          (local_state().settings.heartbeat_period_s == 4u) ? 2u : 4u;
+      break;
     default:
       changed = false;
       break;

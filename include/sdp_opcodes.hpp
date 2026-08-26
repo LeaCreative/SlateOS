@@ -222,7 +222,8 @@ constexpr std::uint8_t TIME_SYNC      = 0x20u;  // phone → watch
  *   [face_show_steps][face_show_diag][hr_enabled]
  *   [ui_chrome:u16 LE][face_bright:u16 LE][face_dim:u16 LE]
  *   [raise_sensitivity][shake_enabled][shake_sensitivity]
- *   [haptic_enabled][calendar_popup][notif_fullscreen]     = 23 bytes (v6)
+ *   [haptic_enabled][calendar_popup][notif_fullscreen][heartbeat_period_s]
+ *                                                          = 24 bytes (v7)
  *
  * `revision` is a Lamport counter, not a plain sequence: a side that applies a
  * remote update adopts its revision, and a local edit sets
@@ -254,7 +255,12 @@ constexpr std::uint8_t  kFwPatch = 0u;
 constexpr std::uint8_t  kOpcodeBitmapBytes = 32u;
 constexpr std::uint8_t  kPhoneIdBytes = 8u;
 constexpr std::uint8_t  kMaxProfileNameLen = 16u;
-constexpr std::uint32_t kHeartbeatPeriodMs = 2000u;
+constexpr std::uint32_t kHeartbeatPeriodMs = 2000u;  // default; synced setting may be 4000
+/** Wall-clock: mark remote stale if no HEARTBEAT for this long. */
+constexpr std::uint32_t kHeartbeatStaleMs = 4000u;
+/** Wall-clock: pop remote stack if no HEARTBEAT for this long. */
+constexpr std::uint32_t kHeartbeatDropMs = 10000u;
+/** @deprecated miss counts — timeouts are wall-clock (see kHeartbeatStaleMs). */
 constexpr std::uint8_t  kHeartbeatStaleMisses = 2u;
 constexpr std::uint8_t  kHeartbeatDropMisses = 5u;
 

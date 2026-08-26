@@ -58,7 +58,12 @@ struct Settings {
   /** Full-screen ALERT overlay for loud notification stubs. */
   std::uint8_t notif_fullscreen = 0u;
   /**
-   * Theme colours (RGB565). Synced via SETTINGS_SYNC v5.
+   * Phone HEARTBEAT send period in seconds. Only 2 or 4 (default 2). Watch
+   * stale/drop remain wall-clock (~4 s / ~10 s) regardless.
+   */
+  std::uint8_t heartbeat_period_s = 2u;
+  /**
+   * Theme colours (RGB565). Synced via SETTINGS_SYNC.
    * ui_chrome: non-face button outlines + button/label text.
    * face_bright: time + battery fill.
    * face_dim: date, steps/HR, battery %, version/diag, battery track.
@@ -110,10 +115,11 @@ constexpr std::uint16_t kSettingShakeSens = 8u;
 constexpr std::uint16_t kSettingHaptic = 9u;
 constexpr std::uint16_t kSettingCalendarPopup = 10u;
 constexpr std::uint16_t kSettingNotifPopup = 11u;
+constexpr std::uint16_t kSettingHeartbeat = 12u;
 
 /** Same page size as the notification shade / launcher. */
 constexpr std::uint8_t kSettingsPageRows = 4u;
-constexpr std::uint8_t kSettingsRowCount = 11u;
+constexpr std::uint8_t kSettingsRowCount = 12u;
 
 /** OK button on CALL / EVENT / ALERT overlay. */
 constexpr std::uint16_t kAlertOk = 80u;
@@ -133,7 +139,8 @@ constexpr std::uint16_t kNotifScrollDown = 91u;
 constexpr std::uint8_t kNotifPageRows = 4u;
 
 // Bumped 26 Aug 2026 ('SLTZ' -> 'SLT1'): calendar_popup + notif_fullscreen.
-constexpr std::uint32_t kSettingsMagic = 0x534C5431u;  // 'SLT1'
+// Bumped 26 Aug 2026 ('SLT1' -> 'SLT2'): heartbeat_period_s (2/4).
+constexpr std::uint32_t kSettingsMagic = 0x534C5432u;  // 'SLT2'
 
 struct State {
   Screen screen = Screen::Face;

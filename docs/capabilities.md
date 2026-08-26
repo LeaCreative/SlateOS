@@ -34,7 +34,7 @@
 
 ### Local resilient core
 - **Face:** time, date, optional steps, battery, link cue, trial amber bar, version/diag overlay (all of Face diag, including the version line, hide together).
-- **Settings** (swipe face **left→right**): raise-to-wake + Soft/Normal/Hard sensitivity, shake-to-wake (default Off) + sensitivity, display timeout (incl. never), show steps, face diag, HR, Vibrations, **Cal popup**, **Notif popup**. Bidirectional `SETTINGS_SYNC` v6 (0x21) with phone; persisted (`SLT1`).
+- **Settings** (swipe face **left→right**): raise-to-wake + Soft/Normal/Hard sensitivity, shake-to-wake (default Off) + sensitivity, display timeout (incl. never), show steps, face diag, HR, Vibrations, **Cal popup**, **Notif popup**, **Heartbeat** (2 s / 4 s). Bidirectional `SETTINGS_SYNC` v7 (0x21) with phone; persisted (`SLT2`).
 - **Swipe policy:** settings **right→left** → face (not launcher); launcher **left→right** → close (not settings); face **right→left** → launcher when linked.
 - **Notifs shade** (swipe down from face): SYSTEM ch4 stubs (notification titles); body on demand via INPUT `NOTIF_REQ` + SYSTEM `BODY`. Amber status glyph while stubs remain. Live stubs wake + DOUBLE haptic; **reconnect bulk sync and NLS resync use FLAG_SILENT** (no wake/haptic — needs matching firmware). Companion also skips unchanged NLS re-ingests and debounces NLS reconnect storms (`0.8.2-p65`). Optional full-screen **ALERT** when **Notif popup** is On.
 - **Calendar EVENT** overlay when **Cal popup** is On (phone AlarmManager → `EVENT_ALERT`); OK dismisses; SHORT haptic.

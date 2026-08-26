@@ -243,8 +243,8 @@ void test_heartbeat_stale_and_drop() {
   expect_eq("hb: Active again", static_cast<unsigned>(s.state()),
             static_cast<unsigned>(slate::session::State::Active));
 
-  // 5 missed from last hb → pop
-  s.tick(4100 + 5 * 2000);
+  // 5 missed from last hb → pop (wall-clock drop = 10 s)
+  s.tick(4100 + 10000);
   expect_eq("hb: popped to Ready", static_cast<unsigned>(s.state()),
             static_cast<unsigned>(slate::session::State::Ready));
   expect_eq("hb: depth 0", s.remote_depth(), 0u);

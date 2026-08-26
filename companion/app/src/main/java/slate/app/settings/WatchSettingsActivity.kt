@@ -225,6 +225,22 @@ fun WatchSettingsScreen(store: WatchSettingsStore) {
         }
 
         SettingCard {
+            Text("Link heartbeat", fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "How often the phone pings the watch to keep the session alive. " +
+                    "4 s is quieter on the radio; dead-link detection stays ~4 s / ~10 s.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            HeartbeatChips(
+                selected = settings.heartbeatPeriodS,
+                onSelect = { s -> store.edit { it.copy(heartbeatPeriodS = s) } },
+            )
+        }
+
+        SettingCard {
             Text("Appearance", fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
             Text(
@@ -444,6 +460,24 @@ private fun TimeoutChips(selected: Int, onSelect: (Int) -> Unit) {
                 selected = selected == secs,
                 onClick = { onSelect(secs) },
                 label = { Text(timeoutLabel(secs)) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HeartbeatChips(selected: Int, onSelect: (Int) -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        WatchSettings.HEARTBEAT_PERIOD_CHOICES.forEach { secs ->
+            FilterChip(
+                selected = WatchSettings.clampHeartbeatPeriodS(selected) == secs,
+                onClick = { onSelect(secs) },
+                label = { Text(WatchSettings.heartbeatPeriodLabel(secs)) },
             )
         }
     }

@@ -27,7 +27,9 @@ Adding a profile is a firmware change. Choosing among existing profiles is not.
 | `CREDIT` | watch→phone | free display-list bytes |
 | `GOODBYE` | either | tear down remote stack |
 
-Heartbeat: **2 misses → stale overlay**; **5 misses → pop remote stack**, `SESSION_END(TIMEOUT)`, watch face.
+Heartbeat: phone period defaults to **2 s** (watch setting may select **4 s**);
+**wall-clock** ~4 s without a beat → stale overlay; ~10 s → pop remote stack,
+`SESSION_END(TIMEOUT)`, watch face.
 
 Local screens / offline behaviour after pop: [resilient-core.md](resilient-core.md) (M10).
 

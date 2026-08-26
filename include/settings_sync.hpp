@@ -15,13 +15,22 @@
 namespace slate {
 namespace settings_sync {
 
-constexpr std::uint8_t kWireVersion = 6u;
+constexpr std::uint8_t kWireVersion = 7u;
 /**
  * op + version + u32 revision + tilt + wake + steps + diag + hr + 3×u16 RGB565
  * + raise_sens + shake_enabled + shake_sens + haptic_enabled
- * + calendar_popup + notif_fullscreen.
+ * + calendar_popup + notif_fullscreen + heartbeat_period_s.
  */
-constexpr std::size_t kPayloadBytes = 23u;
+constexpr std::size_t kPayloadBytes = 24u;
+
+constexpr std::uint8_t kHeartbeatPeriodDefaultS = 2u;
+constexpr std::uint8_t kHeartbeatPeriodQuietS = 4u;
+
+/** Clamp synced heartbeat period to 2 or 4 seconds. */
+inline std::uint8_t clamp_heartbeat_period_s(std::uint8_t v) {
+  return (v == kHeartbeatPeriodQuietS) ? kHeartbeatPeriodQuietS
+                                       : kHeartbeatPeriodDefaultS;
+}
 
 /**
  * The synced subset of local::Settings.
@@ -47,6 +56,8 @@ struct Payload {
   std::uint8_t calendar_popup = 0u;
   /** Full-screen ALERT overlay for loud notification stubs. */
   std::uint8_t notif_fullscreen = 0u;
+  /** Phone HEARTBEAT interval: 2 or 4 seconds. */
+  std::uint8_t heartbeat_period_s = kHeartbeatPeriodDefaultS;
   std::uint16_t ui_chrome = 0xFFFFu;
   std::uint16_t face_bright = 0xFFFFu;
   std::uint16_t face_dim = 0x8410u;

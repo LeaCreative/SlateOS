@@ -36,6 +36,7 @@ import slate.app.repo.RepoUpdateScheduler
 import slate.app.settings.WatchSettingsStore
 import slate.frame.SdpFrame
 import slate.session.ConfirmStatus
+import slate.session.WatchSettings
 
 /**
  * Foreground service (`connectedDevice`) that owns the GATT connection and
@@ -416,8 +417,12 @@ class LinkForegroundService : Service() {
     private fun startHeartbeat() {
         if (heartbeatJob?.isActive == true) return
         heartbeatJob = scope.launch {
+            val store = WatchSettingsStore.get(this@LinkForegroundService)
             while (isActive) {
-                delay(HEARTBEAT_MS)
+                val periodMs = WatchSettings.clampHeartbeatPeriodS(
+                    store.current().heartbeatPeriodS,
+                ) * 1000L
+                delay(periodMs)
                 if (!client.metrics.value.connected || SharedLink.benchmarkPaused) continue
                 val hb = compositorHost?.sessionHeartbeat() ?: continue
                 client.sendMessage(SdpFrame.CHAN_CONTROL, hb)
@@ -473,8 +478,6 @@ class LinkForegroundService : Service() {
         @Volatile
         var instance: LinkForegroundService? = null
             private set
-
-        private const val HEARTBEAT_MS = 2_000L
 
         /**
          * Either location grant counts. The user can allow approximate while
