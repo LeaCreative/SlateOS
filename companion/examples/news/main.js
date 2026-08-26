@@ -72,11 +72,8 @@
       b.palette(2, 0x8410);
       b.clear(slate.PAL(0));
       b.textScaled(1, 120, 10, 'CENTER', slate.PAL(1), 2, 'News JS');
-      // Empty 1 px sentinel so older FW can move scroll offset / emit SCROLL_POS
-      // for list paging; rows stay outside so they do not visually scroll.
-      if (items.length > VISIBLE) {
-        b.scrollRegion(0, 1, 240);
-      }
+      // No empty SCROLL_REGION sentinel — that makes current firmware steal
+      // UP/DOWN as local scroll; real SWIPE reaches onInput for paging.
       var i;
       for (i = 0; i < VISIBLE; i++) {
         (function (idx, top, hitId) {

@@ -53,6 +53,10 @@ struct Settings {
   std::uint8_t hr_enabled = 0u;
   /** Master gate for the haptic motor. Off silences all vibration patterns. */
   std::uint8_t haptic_enabled = 1u;
+  /** Full-screen EVENT overlay for calendar reminders (phone-scheduled). */
+  std::uint8_t calendar_popup = 0u;
+  /** Full-screen ALERT overlay for loud notification stubs. */
+  std::uint8_t notif_fullscreen = 0u;
   /**
    * Theme colours (RGB565). Synced via SETTINGS_SYNC v5.
    * ui_chrome: non-face button outlines + button/label text.
@@ -104,10 +108,15 @@ constexpr std::uint16_t kSettingRaiseSens = 6u;
 constexpr std::uint16_t kSettingShake = 7u;
 constexpr std::uint16_t kSettingShakeSens = 8u;
 constexpr std::uint16_t kSettingHaptic = 9u;
+constexpr std::uint16_t kSettingCalendarPopup = 10u;
+constexpr std::uint16_t kSettingNotifPopup = 11u;
 
 /** Same page size as the notification shade / launcher. */
 constexpr std::uint8_t kSettingsPageRows = 4u;
-constexpr std::uint8_t kSettingsRowCount = 9u;
+constexpr std::uint8_t kSettingsRowCount = 11u;
+
+/** OK button on CALL / EVENT / ALERT overlay. */
+constexpr std::uint16_t kAlertOk = 80u;
 
 /** Horizontal section strip: Settings | Face | Launcher (left → right). */
 enum class SectionId : std::uint8_t {
@@ -123,8 +132,8 @@ constexpr std::uint16_t kNotifScrollDown = 91u;
 /** How many app-name rows fit beside the scroll arrows. */
 constexpr std::uint8_t kNotifPageRows = 4u;
 
-// Bumped 20 Aug 2026 ('SLTY' -> 'SLTZ'): haptic_enabled master gate.
-constexpr std::uint32_t kSettingsMagic = 0x534C545Au;  // 'SLTZ'
+// Bumped 26 Aug 2026 ('SLTZ' -> 'SLT1'): calendar_popup + notif_fullscreen.
+constexpr std::uint32_t kSettingsMagic = 0x534C5431u;  // 'SLT1'
 
 struct State {
   Screen screen = Screen::Face;
@@ -268,8 +277,9 @@ struct State {
   std::uint8_t hr_status = 0u;
 
   // Alert / call screen payload.
-  std::uint8_t alert_kind = 0u;  // 1=alarm 2=timer
+  std::uint8_t alert_kind = 0u;  // 1=alarm 2=timer (legacy Screen::Alert)
   std::uint8_t alert_id = 0u;
+  char alert_headline[8] = {};  // "CALL" / "EVENT" / "ALERT"
   char alert_label[32] = {};
 };
 

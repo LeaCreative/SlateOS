@@ -167,6 +167,14 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".calendar.CalendarReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="slate.app.action.CALENDAR_REMINDER" />
+            </intent-filter>
+        </receiver>
+
         <activity
             android:name=".link.TroubleshootingActivity"
             android:exported="false"

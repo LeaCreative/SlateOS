@@ -647,14 +647,31 @@ std::size_t build_call(W& w, const ViewModel& vm) {
   w.b(0x01u);
   w.u16(chrome);
 
-  w.text_big(120, 48, sdp::align::CENTER, 2u, 0u, "CALL", kFont);
+  w.text_big(120, 40, sdp::align::CENTER, 2u, 0u,
+             st.alert_headline[0] != '\0' ? st.alert_headline : "CALL", kFont);
   const char* who = st.alert_label[0] != '\0' ? st.alert_label : "Unknown";
   char line[17];
   const std::size_t n = std::strlen(who);
   const std::size_t take = n > 16u ? 16u : n;
   std::memcpy(line, who, take);
   line[take] = '\0';
-  w.text_big(120, 110, sdp::align::CENTER, 2u, 1u, line, kFont);
+  w.text_big(120, 100, sdp::align::CENTER, 2u, 1u, line, kFont);
+
+  constexpr std::uint8_t kBtnX = 40u;
+  constexpr std::uint8_t kBtnY = 176u;
+  constexpr std::uint8_t kBtnW = 160u;
+  constexpr std::uint8_t kBtnH = 44u;
+  constexpr std::uint8_t kRad = 8u;
+  w.b(sdp::op::BEGIN_ELEM);
+  w.u16(local::kAlertOk);
+  w.b(kBtnX);
+  w.b(kBtnY);
+  w.b(kBtnW);
+  w.b(kBtnH);
+  w.b(sdp::elem_flags::EMIT_TOUCH | sdp::elem_flags::HAPTIC);
+  w.rect_round_stroke(kBtnX, kBtnY, kBtnW, kBtnH, kRad, chrome);
+  w.text_big(120, static_cast<std::uint8_t>(kBtnY + 12u), sdp::align::CENTER,
+             2u, 0u, "OK", kFont);
 
   w.b(sdp::op::COMMIT);
   w.b(0x00u);
@@ -801,11 +818,23 @@ std::size_t build_settings(W& w, const ViewModel& vm) {
         *value = st.settings.hr_enabled ? "On" : "Off";
         *pal = st.settings.hr_enabled ? kPalOn : kPalOff;
         break;
-      default:
+      case 8u:
         *id = local::kSettingHaptic;
         *label = "Vibrations";
         *value = st.settings.haptic_enabled ? "On" : "Off";
         *pal = st.settings.haptic_enabled ? kPalOn : kPalOff;
+        break;
+      case 9u:
+        *id = local::kSettingCalendarPopup;
+        *label = "Cal popup";
+        *value = st.settings.calendar_popup ? "On" : "Off";
+        *pal = st.settings.calendar_popup ? kPalOn : kPalOff;
+        break;
+      default:
+        *id = local::kSettingNotifPopup;
+        *label = "Notif popup";
+        *value = st.settings.notif_fullscreen ? "On" : "Off";
+        *pal = st.settings.notif_fullscreen ? kPalOn : kPalOff;
         break;
     }
   };

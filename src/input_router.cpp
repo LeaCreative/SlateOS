@@ -160,8 +160,10 @@ void InputRouter::on_event(const input::Event& ev) {
         if ((flags & sdp::elem_flags::FOCUSABLE) != 0u) {
           focus_id_ = elem;
         }
-        if ((flags & sdp::elem_flags::HAPTIC) != 0u && hooks_.haptic) {
-          hooks_.haptic(sdp::haptic_pattern::TICK, hooks_.ctx);
+        // Successful tap: always SHORT when motor enabled. Skip TICK if HAPTIC
+        // is also set so the wearer gets one pulse, not two.
+        if (hooks_.haptic) {
+          hooks_.haptic(sdp::haptic_pattern::SHORT, hooks_.ctx);
         }
       }
 
@@ -183,8 +185,8 @@ void InputRouter::on_event(const input::Event& ev) {
       std::uint16_t elem = input::kNoHit;
       if (hit != nullptr && (hit->flags & sdp::elem_flags::DISABLED) == 0u) {
         elem = hit->id;
-        if ((hit->flags & sdp::elem_flags::HAPTIC) != 0u && hooks_.haptic) {
-          hooks_.haptic(sdp::haptic_pattern::TICK, hooks_.ctx);
+        if (hooks_.haptic) {
+          hooks_.haptic(sdp::haptic_pattern::SHORT, hooks_.ctx);
         }
       }
       const std::size_t n = sdp::input_wire::encode_multi_tap(

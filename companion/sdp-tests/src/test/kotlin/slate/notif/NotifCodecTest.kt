@@ -63,6 +63,9 @@ class NotifCodecTest {
         assertEquals(SystemNotifCodec.OP_CALL_ALERT, alert[0].toInt() and 0xFF)
         assertEquals(5, alert[1].toInt() and 0xFF)
 
+        val event = SystemNotifCodec.encodeEventAlert("10:30 Standup")
+        assertEquals(SystemNotifCodec.OP_EVENT_ALERT, event[0].toInt() and 0xFF)
+
         val end = SystemNotifCodec.encodeCallEnd()
         assertEquals(SystemNotifCodec.OP_CALL_END, end[0].toInt() and 0xFF)
     }

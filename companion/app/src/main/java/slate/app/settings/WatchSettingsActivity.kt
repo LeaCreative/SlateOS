@@ -205,6 +205,26 @@ fun WatchSettingsScreen(store: WatchSettingsStore) {
         }
 
         SettingCard {
+            ToggleRow(
+                title = "Calendar popup",
+                subtitle = "Full-screen EVENT alert before appointments " +
+                    "(needs calendar permission on the phone).",
+                checked = settings.calendarPopup,
+                onCheckedChange = { on -> store.edit { it.copy(calendarPopup = on) } },
+            )
+        }
+
+        SettingCard {
+            ToggleRow(
+                title = "Notification popup",
+                subtitle = "Also show loud notifications as a full-screen ALERT " +
+                    "(in addition to the notification shade).",
+                checked = settings.notifFullscreen,
+                onCheckedChange = { on -> store.edit { it.copy(notifFullscreen = on) } },
+            )
+        }
+
+        SettingCard {
             Text("Appearance", fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
             Text(

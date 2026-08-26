@@ -2,6 +2,9 @@ package slate.app.apps
 
 import org.json.JSONArray
 import org.json.JSONObject
+import slate.app.apps.NavChrome.pageBars
+import slate.app.apps.NavChrome.sectionBars
+import slate.app.link.LinkLog
 import slate.app.settings.WatchUiTheme
 import slate.dsl.displayList
 import slate.generated.SdpWire
@@ -17,13 +20,17 @@ import slate.wire.pal
 import slate.wire.rgb
 
 /**
- * Notifications sub-app — outline rows matching local Notifications / Settings.
+ * Notifications sub-app — outline rows matching the watch's local shade.
+ *
+ * Windowed paging (4 rows), not SCROLL_REGION: content Y is a u8, so a long
+ * scroll list wraps and redraws overlapping buttons (same class as the old
+ * settings-row overlap). Launcher already uses this pattern.
  */
 class NotificationsApp : KotlinSlateApp() {
     override val manifest = AppManifest(
         id = ID,
         name = "Notifications",
-        version = "1.0.0",
+        version = "1.1.0",
         minProtocolVersion = 1,
         defaultPriority = PriorityClass.NORMAL,
         refresh = RefreshPolicy.OnChange,
@@ -31,6 +38,7 @@ class NotificationsApp : KotlinSlateApp() {
 
     private var items: List<Row> = emptyList()
     private var detailKey: String? = null
+    private var windowStart: Int = 0
 
     data class Row(
         val key: String,
@@ -41,6 +49,9 @@ class NotificationsApp : KotlinSlateApp() {
     )
 
     override fun onFocus(out: MutableList<HostOutbound>) {
+        windowStart = 0
+        detailKey = null
+        LinkLog.i("Notifications: onFocus — ${items.size} item(s)")
         out.push(buildScreen())
     }
 
@@ -69,41 +80,70 @@ class NotificationsApp : KotlinSlateApp() {
                 out += HostOutbound.RelinquishFocus
                 return true
             }
+            SdpWire.InputOp.SWIPE -> {
+                if (detailKey != null) return false
+                when (msg.dir) {
+                    SdpWire.SwipeDir.RIGHT -> {
+                        out += HostOutbound.RelinquishFocus
+                        return true
+                    }
+                    SdpWire.SwipeDir.UP -> return pageDown(out)
+                    SdpWire.SwipeDir.DOWN -> return pageUp(out)
+                    else -> Unit
+                }
+            }
             SdpWire.InputOp.TAP -> {
                 val id = msg.elemId
                 if (detailKey == null) {
                     val idx = id - ID_ROW0
-                    if (idx in items.indices) {
-                        detailKey = items[idx].key
+                    if (idx !in 0 until VISIBLE) return false
+                    val absolute = windowStart + idx
+                    if (absolute !in items.indices) return false
+                    detailKey = items[absolute].key
+                    out.push(buildScreen())
+                    return true
+                }
+                when (id) {
+                    ID_DISMISS -> {
+                        emitAction(out, detailKey!!, "dismiss")
+                        detailKey = null
                         out.push(buildScreen())
                         return true
                     }
-                } else {
-                    when (id) {
-                        ID_DISMISS -> {
-                            emitAction(out, detailKey!!, "dismiss")
-                            detailKey = null
-                            out.push(buildScreen())
-                            return true
-                        }
-                        ID_SNOOZE -> {
-                            emitAction(out, detailKey!!, "snooze")
-                            detailKey = null
-                            out.push(buildScreen())
-                            return true
-                        }
-                        in ID_ACTION0 until ID_ACTION0 + 8 -> {
-                            val row = items.find { it.key == detailKey } ?: return true
-                            val ai = id - ID_ACTION0
-                            val act = row.actions.getOrNull(ai) ?: return true
-                            emitAction(out, row.key, act.first)
-                            return true
-                        }
+                    ID_SNOOZE -> {
+                        emitAction(out, detailKey!!, "snooze")
+                        detailKey = null
+                        out.push(buildScreen())
+                        return true
+                    }
+                    in ID_ACTION0 until ID_ACTION0 + 8 -> {
+                        val row = items.find { it.key == detailKey } ?: return true
+                        val ai = id - ID_ACTION0
+                        val act = row.actions.getOrNull(ai) ?: return true
+                        emitAction(out, row.key, act.first)
+                        return true
                     }
                 }
             }
         }
         return false
+    }
+
+    private fun pageUp(out: MutableList<HostOutbound>): Boolean {
+        if (windowStart <= 0) return true
+        windowStart = (windowStart - VISIBLE).coerceAtLeast(0)
+        out.push(buildScreen())
+        return true
+    }
+
+    private fun pageDown(out: MutableList<HostOutbound>): Boolean {
+        if (windowStart + VISIBLE >= items.size) return true
+        windowStart =
+            (windowStart + VISIBLE).coerceAtMost(
+                (items.size - VISIBLE).coerceAtLeast(0),
+            )
+        out.push(buildScreen())
+        return true
     }
 
     private fun emitAction(out: MutableList<HostOutbound>, key: String, actionId: String) {
@@ -114,6 +154,9 @@ class NotificationsApp : KotlinSlateApp() {
         )
         if (actionId == "dismiss" || actionId == "snooze") {
             items = items.filterNot { it.key == key }
+            if (windowStart >= items.size && windowStart > 0) {
+                windowStart = (windowStart - VISIBLE).coerceAtLeast(0)
+            }
         }
     }
 
@@ -142,6 +185,11 @@ class NotificationsApp : KotlinSlateApp() {
             if (detailKey != null && items.none { it.key == detailKey }) {
                 detailKey = null
             }
+            if (windowStart >= items.size && items.isNotEmpty()) {
+                windowStart = ((items.size - 1) / VISIBLE) * VISIBLE
+            } else if (items.isEmpty()) {
+                windowStart = 0
+            }
         } catch (_: Throwable) {
             // keep previous
         }
@@ -157,22 +205,34 @@ class NotificationsApp : KotlinSlateApp() {
         palette(0, rgb(0x0000))
         palette(1, rgb(chrome))
         clear(pal(0))
+        sectionBars(NavChrome.Section.Face)
         textScaled(
-            font = 1, x = 120, y = 8, align = Align.CENTER,
+            font = 1, x = 120, y = 10, align = Align.CENTER,
             color = pal(1), scale = 2, text = "Notifications",
         )
-        val rowH = 44
-        val pitch = 48
-        val visible = items.take(24)
-        val contentH = (visible.size * pitch).coerceAtLeast(1)
-        scrollRegion(y = 40, h = 196, contentH = contentH) {
-            visible.forEachIndexed { i, row ->
-                val y = i * pitch
-                element(id = ID_ROW0 + i, x = 8, y = y, w = 224, h = rowH) {
-                    rectRound(8, y, 224, rowH, 8, pal(1), Style.STROKE)
+        if (items.isEmpty()) {
+            textScaled(
+                font = 1, x = 120, y = 110, align = Align.CENTER,
+                color = pal(1), scale = 2, text = "None",
+            )
+        } else {
+            val pageCount = (items.size + VISIBLE - 1) / VISIBLE
+            val pageIndex = windowStart / VISIBLE
+            pageBars(pageCount, pageIndex)
+            val end = minOf(windowStart + VISIBLE, items.size)
+            for (i in windowStart until end) {
+                val top = LIST_TOP + (i - windowStart) * ROW_PITCH
+                val row = items[i]
+                element(
+                    id = ID_ROW0 + (i - windowStart),
+                    x = ROW_X, y = top, w = ROW_W, h = ROW_H,
+                    flags = SdpWire.ElemFlags.EMIT_TOUCH,
+                ) {
+                    rectRound(ROW_X, top, ROW_W, ROW_H, 8, pal(1), Style.STROKE)
                     textScaled(
-                        font = 1, x = 16, y = y + 15, align = Align.LEFT,
-                        color = pal(1), scale = 2, text = row.title.take(16),
+                        font = 1, x = 16, y = top + TEXT_Y, align = Align.LEFT,
+                        color = pal(1), scale = 2,
+                        text = LauncherApp.fitLabel(row.title.ifBlank { row.monogram.toString() }, 16),
                     )
                 }
             }
@@ -187,7 +247,7 @@ class NotificationsApp : KotlinSlateApp() {
         clear(pal(0))
         textScaled(
             font = 1, x = 16, y = 12, align = Align.LEFT,
-            color = pal(1), scale = 2, text = row.title.take(16),
+            color = pal(1), scale = 2, text = LauncherApp.fitLabel(row.title, 16),
         )
         val body = row.text.take(72)
         var line = 0
@@ -242,5 +302,12 @@ class NotificationsApp : KotlinSlateApp() {
         private const val ID_DISMISS = 10
         private const val ID_SNOOZE = 11
         private const val ID_ACTION0 = 20
+        private const val LIST_TOP = 36
+        private const val VISIBLE = 4
+        private const val ROW_PITCH = 48
+        private const val ROW_H = 44
+        private const val ROW_X = 8
+        private const val ROW_W = 224
+        private const val TEXT_Y = 15
     }
 }

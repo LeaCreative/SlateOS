@@ -30,8 +30,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import slate.app.MainActivity
+import slate.app.calendar.CalendarReminderScheduler
 import slate.app.host.CompositorHost
 import slate.app.repo.RepoUpdateScheduler
+import slate.app.settings.WatchSettingsStore
 import slate.frame.SdpFrame
 import slate.session.ConfirmStatus
 
@@ -104,6 +106,16 @@ class LinkForegroundService : Service() {
             return
         }
         LinkLog.i("LinkForegroundService onCreate (compositor host)")
+        CalendarReminderScheduler.reschedule(this)
+        scope.launch {
+            var lastCalPopup: Boolean? = null
+            WatchSettingsStore.get(this@LinkForegroundService).settings.collect { s ->
+                if (lastCalPopup != s.calendarPopup) {
+                    lastCalPopup = s.calendarPopup
+                    CalendarReminderScheduler.reschedule(this@LinkForegroundService)
+                }
+            }
+        }
         scope.launch {
             client.metrics.collect { m ->
                 val text = if (m.connected) {

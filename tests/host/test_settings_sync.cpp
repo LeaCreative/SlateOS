@@ -58,6 +58,8 @@ void test_round_trip() {
   expect("show diag survives", out.face_show_diag == in.face_show_diag);
   expect("hr_enabled survives", out.hr_enabled == in.hr_enabled);
   expect("haptic_enabled survives", out.haptic_enabled == in.haptic_enabled);
+  expect("calendar_popup survives", out.calendar_popup == in.calendar_popup);
+  expect("notif_fullscreen survives", out.notif_fullscreen == in.notif_fullscreen);
   expect("ui_chrome survives", out.ui_chrome == in.ui_chrome);
   expect("face_bright survives", out.face_bright == in.face_bright);
   expect("face_dim survives", out.face_dim == in.face_dim);
@@ -172,6 +174,8 @@ void test_from_settings_round_trips() {
   s.shake_enabled = 1u;
   s.shake_sensitivity = 0u;
   s.haptic_enabled = 0u;
+  s.calendar_popup = 1u;
+  s.notif_fullscreen = 1u;
   const Payload p = ss::from(s, 12u);
   expect("from() captures the synced fields",
          p.revision == 12u && p.tilt_enabled == 0u && p.wake_seconds == 35u &&
@@ -179,7 +183,8 @@ void test_from_settings_round_trips() {
              p.hr_enabled == 1u && p.ui_chrome == 0xF800u &&
              p.face_bright == 0x07E0u && p.face_dim == 0x001Fu &&
              p.raise_sensitivity == 2u && p.shake_enabled == 1u &&
-             p.shake_sensitivity == 0u && p.haptic_enabled == 0u);
+             p.shake_sensitivity == 0u && p.haptic_enabled == 0u &&
+             p.calendar_popup == 1u && p.notif_fullscreen == 1u);
 }
 
 void test_round_trip_includes_wake_sens() {
@@ -188,16 +193,20 @@ void test_round_trip_includes_wake_sens() {
   in.shake_enabled = 1u;
   in.shake_sensitivity = 2u;
   in.haptic_enabled = 1u;
+  in.calendar_popup = 1u;
+  in.notif_fullscreen = 0u;
   std::uint8_t buf[32] = {};
   const std::size_t n = ss::encode(in, buf, sizeof(buf));
-  expect("v5 length", n == 21u);
-  expect("wire version 5", buf[1] == 5u);
+  expect("v6 length", n == 23u);
+  expect("wire version 6", buf[1] == 6u);
   Payload out;
-  expect("decodes v5", ss::decode(buf, n, &out));
+  expect("decodes v6", ss::decode(buf, n, &out));
   expect("raise sens", out.raise_sensitivity == 0u);
   expect("shake on", out.shake_enabled == 1u);
   expect("shake sens", out.shake_sensitivity == 2u);
   expect("haptic on", out.haptic_enabled == 1u);
+  expect("calendar popup", out.calendar_popup == 1u);
+  expect("notif fullscreen off", out.notif_fullscreen == 0u);
 }
 
 }  // namespace

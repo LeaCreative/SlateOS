@@ -218,10 +218,14 @@ class CompositorHost(
 
     /** Last SCROLL_POS offset from the watch (firmware scroll steal on old builds). */
     private var lastScrollOffset: Int = -1
+    private var scrollPosDebounceJob: Job? = null
+    private var scrollPosNetDelta: Int = 0
 
     /** Last display list pushed, for duplicate coalescing. */
     private var lastPushDigest: Int = 0
     private var lastPushAtMs: Long = 0L
+    /** Last forced TX CCCD bounce for Connected-without-HELLO recovery. */
+    private var lastHelloDesyncBounceMs: Long = 0L
     /**
      * Swipe-to-launcher while GATT is up but HELLO has not finished (Connected).
      * [pushToWatch] drops until Ready, so without this the gesture is a silent
@@ -432,6 +436,20 @@ class CompositorHost(
         val result = session.onControlMessage(msg)
         for (out in result.outbound) {
             gatt.sendMessage(SdpFrame.CHAN_CONTROL, out)
+        }
+        // Watch Ready + phone Connected with no offer: CCCD bounce / HELLO lost.
+        // CREDITS keep arriving; do not bounce on every one.
+        if (session.state == SessionClient.State.Connected &&
+            session.helloOffer == null &&
+            msg.isNotEmpty() &&
+            (msg[0].toInt() and 0xFF) == SdpWire.ControlOp.CREDIT
+        ) {
+            val now = System.currentTimeMillis()
+            if (now - lastHelloDesyncBounceMs >= HELLO_DESYNC_BOUNCE_MIN_MS) {
+                lastHelloDesyncBounceMs = now
+                LinkLog.w("CREDIT while Connected without HELLO_OFFER — forcing TX CCCD bounce")
+                gatt.forceResubscribeTx()
+            }
         }
         session.helloOffer?.let { offer ->
             compositor.watchProtocolVersion = offer.protocolVersion
@@ -747,29 +765,42 @@ class CompositorHost(
         }
         val input = InputEventDecoder.decode(msg) ?: return
         scope.launch {
-            // Firmware without have_scroll() steals UP/DOWN as SCROLL_POS for any
-            // retained list. Phone paging apps never see SWIPE — translate offset
-            // deltas back into swipe directions for the focused app.
+            // Current firmware with have_scroll steals UP/DOWN only when the
+            // list declared SCROLL_REGION, emitting SCROLL_POS instead of SWIPE.
+            // Empty paging sentinels were removed from launcher/news/calendar
+            // so those apps get real SWIPE; this path remains for true scroll
+            // content. Coalesce multi-step offset bursts into one page turn.
             if (input.op == SdpWire.InputOp.SCROLL_POS) {
                 val offset = input.distance
                 val prev = lastScrollOffset
                 lastScrollOffset = offset
                 if (prev >= 0 && offset != prev) {
-                    val dir = if (offset > prev) {
-                        SdpWire.SwipeDir.UP
-                    } else {
-                        SdpWire.SwipeDir.DOWN
+                    scrollPosNetDelta += offset - prev
+                    scrollPosDebounceJob?.cancel()
+                    scrollPosDebounceJob = scope.launch {
+                        delay(SCROLL_POS_DEBOUNCE_MS)
+                        val delta = scrollPosNetDelta
+                        scrollPosNetDelta = 0
+                        if (delta == 0) return@launch
+                        val dir = if (delta > 0) {
+                            SdpWire.SwipeDir.UP
+                        } else {
+                            SdpWire.SwipeDir.DOWN
+                        }
+                        LinkLog.i("SCROLL_POS net=$delta — synthetic swipe dir=$dir")
+                        compositor.dispatchInput(
+                            HostInbound.Input(op = SdpWire.InputOp.SWIPE, dir = dir),
+                        )
+                        flushPendingInlineNewsEvent()
+                        launcher.takePendingLaunch()?.let { launchFromLauncher(it) }
                     }
-                    LinkLog.i("SCROLL_POS $prev->$offset — synthetic swipe dir=$dir")
-                    compositor.dispatchInput(
-                        HostInbound.Input(op = SdpWire.InputOp.SWIPE, dir = dir),
-                    )
-                    flushPendingInlineNewsEvent()
                 }
-                launcher.takePendingLaunch()?.let { launchFromLauncher(it) }
                 return@launch
             }
             lastScrollOffset = -1
+            scrollPosNetDelta = 0
+            scrollPosDebounceJob?.cancel()
+            scrollPosDebounceJob = null
             // Swipe right-to-left:
             //   • Face (no focused app) / launcher → open or re-focus launcher
             //   • Any other focused sub-app → BACK (detail→list→relinquish)
@@ -887,7 +918,10 @@ class CompositorHost(
                 "openLauncher: deferred until Ready " +
                     "(session=${session.state}, linkConnected=${compositor.linkConnected})",
             )
-            gatt.resubscribeTx()
+            // CREDIT without HELLO_OFFER means the watch is Ready and the phone
+            // is not — a wedged CCCD bounce leaves this state permanent. Force
+            // a fresh TX subscribe edge rather than no-op "already in flight".
+            gatt.forceResubscribeTx()
             return
         }
         pendingLauncherOpen = false
@@ -1048,6 +1082,16 @@ class CompositorHost(
                         // CALL_ALERT path when telephony is available; still
                         // mirror a stub so the shade lists it, but never
                         // auto-INTERRUPT. NLS resync must stay silent.
+                        //
+                        // Notif popup (watch setting): drop any phone-drawn
+                        // screen first so the watch ALERT overlay can reclaim
+                        // the panel instead of sitting under a list redraw.
+                        if (!change.silent &&
+                            watchSettings.current().notifFullscreen &&
+                            compositor.focusedAppId != null
+                        ) {
+                            compositor.resetStack()
+                        }
                         gatt.sendMessage(
                             SdpFrame.CHAN_SYSTEM,
                             encodeStub(n, silent = change.silent),
@@ -1346,7 +1390,7 @@ class CompositorHost(
         when (cmd.command) {
             "fetch" -> {
                 val limit = try {
-                    JSONObject(cmd.payloadJson).optInt("limit", 5)
+                    JSONObject(cmd.payloadJson).optInt("limit", 12)
                 } catch (_: Throwable) {
                     5
                 }
@@ -1816,6 +1860,12 @@ class CompositorHost(
         const val TICK_MS = 500L
         private const val HELLO_WATCHDOG_MS = 2_000L
         private const val HELLO_BOUNCE_MAX = 3
+        private const val HELLO_DESYNC_BOUNCE_MIN_MS = 3_000L
+        /**
+         * Coalesce SCROLL_POS steps from one flick into a single synthetic swipe.
+         * Firmware often emits 2–3 offset updates ~200 ms apart per gesture.
+         */
+        private const val SCROLL_POS_DEBOUNCE_MS = 280L
 
         /**
          * Resend the wall clock this often while connected. The watch keeps

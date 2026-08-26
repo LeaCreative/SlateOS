@@ -160,6 +160,11 @@
     u8(this.buf, OP.PATCH_REF);
     u8(this.buf, slot | 0); u8(this.buf, x); u8(this.buf, y);
   };
+  /** Watch motor pattern (0=tick …); gated by watch Vibrations setting. */
+  Builder.prototype.haptic = function (pattern) {
+    u8(this.buf, OP.HAPTIC);
+    u8(this.buf, pattern == null ? 1 : pattern | 0);
+  };
   Builder.prototype.retain = function (ttl) {
     u8(this.buf, OP.RETAIN);
     u16le(this.buf, ttl | 0);

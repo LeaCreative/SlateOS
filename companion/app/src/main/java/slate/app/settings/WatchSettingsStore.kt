@@ -127,6 +127,8 @@ class WatchSettingsStore(context: Context) {
             sp.getInt(KEY_SHAKE_SENS, WatchSettings.SENS_NORMAL),
         ),
         hapticEnabled = sp.getBoolean(KEY_HAPTIC, true),
+        calendarPopup = sp.getBoolean(KEY_CAL_POPUP, false),
+        notifFullscreen = sp.getBoolean(KEY_NOTIF_POPUP, false),
     )
 
     private fun persist(p: WatchSettings.Payload, dirty: Boolean) {
@@ -144,6 +146,8 @@ class WatchSettingsStore(context: Context) {
             .putBoolean(KEY_SHAKE, p.shakeEnabled)
             .putInt(KEY_SHAKE_SENS, WatchSettings.clampSens(p.shakeSensitivity))
             .putBoolean(KEY_HAPTIC, p.hapticEnabled)
+            .putBoolean(KEY_CAL_POPUP, p.calendarPopup)
+            .putBoolean(KEY_NOTIF_POPUP, p.notifFullscreen)
             .putLong(KEY_HIGHEST_SEEN, highestSeenRevision)
             .putBoolean(KEY_DIRTY, dirty)
             .apply()
@@ -165,6 +169,8 @@ class WatchSettingsStore(context: Context) {
         private const val KEY_SHAKE = "shake_enabled"
         private const val KEY_SHAKE_SENS = "shake_sensitivity"
         private const val KEY_HAPTIC = "haptic_enabled"
+        private const val KEY_CAL_POPUP = "calendar_popup"
+        private const val KEY_NOTIF_POPUP = "notif_fullscreen"
         private const val KEY_DIRTY = "dirty"
 
         @Volatile

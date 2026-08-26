@@ -306,7 +306,7 @@
       opts = opts || {};
       return { type: 'adapter', adapter: 'calendar', command: 'fetch',
         payload: JSON.stringify({
-          limit: (opts.limit == null ? 5 : opts.limit) | 0
+          limit: (opts.limit == null ? 12 : opts.limit) | 0
         }) };
     },
     stop: function () {

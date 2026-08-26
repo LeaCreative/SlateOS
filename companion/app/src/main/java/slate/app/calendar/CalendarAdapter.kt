@@ -27,6 +27,7 @@ class CalendarAdapter(
         emit(JSONObject().put("type", "status").put("state", "loading"))
         job = scope.launch {
             if (!hasPermission()) {
+                LinkLog.w("calendar.fetch denied: READ_CALENDAR")
                 emit(
                     JSONObject()
                         .put("type", "status")
@@ -50,6 +51,7 @@ class CalendarAdapter(
                             .put("location", it.location),
                     )
                 }
+                LinkLog.i("calendar.events count=${items.size}")
                 emit(JSONObject().put("type", "events").put("items", arr))
             } catch (t: Throwable) {
                 LinkLog.w("calendar.fetch failed: ${t.message}")
@@ -130,7 +132,7 @@ class CalendarAdapter(
     }
 
     companion object {
-        private const val MAX_LIMIT = 12
+        private const val MAX_LIMIT = 24
         private const val LOOKAHEAD_MS = 14L * 24 * 60 * 60 * 1000
     }
 }

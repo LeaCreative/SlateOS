@@ -17,6 +17,8 @@ constexpr std::uint8_t kOpClearAll = 0x03u;
 constexpr std::uint8_t kOpBody = 0x04u;
 constexpr std::uint8_t kOpCallAlert = 0x06u;
 constexpr std::uint8_t kOpCallEnd = 0x07u;
+/** Calendar appointment popup — same wire shape as CALL_ALERT. */
+constexpr std::uint8_t kOpEventAlert = 0x08u;
 
 constexpr std::uint8_t kFlagOngoing = 1u << 0;
 constexpr std::uint8_t kFlagClearable = 1u << 1;
@@ -61,6 +63,7 @@ enum class Ingest : std::uint8_t {
   Body,          // BODY op (detail filled by caller via parse_body)
   CallAlert,     // CALL_ALERT (caller filled via parse_call_alert)
   CallEnd,
+  EventAlert,    // EVENT_ALERT (label via parse_call_alert)
 };
 
 void init(Store* store);
@@ -78,9 +81,12 @@ bool parse_body(const std::uint8_t* msg, std::size_t len, char* key_out,
                 std::uint8_t key_cap, std::uint8_t* key_len_out, char* text_out,
                 std::uint8_t text_cap, std::uint8_t* text_len_out);
 
-/** CALL_ALERT: caller label string. */
+/** CALL_ALERT / EVENT_ALERT: label string. Op must match [expected_op]. */
 bool parse_call_alert(const std::uint8_t* msg, std::size_t len, char* caller_out,
                       std::uint8_t caller_cap, std::uint8_t* caller_len_out);
+bool parse_label_alert(const std::uint8_t* msg, std::size_t len,
+                       std::uint8_t expected_op, char* label_out,
+                       std::uint8_t label_cap, std::uint8_t* label_len_out);
 
 void mark_all_stale(Store* store, bool stale);
 const Entry* at(const Store* store, std::uint8_t index);

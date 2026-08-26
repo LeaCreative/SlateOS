@@ -290,6 +290,12 @@ static std::uint32_t g_max_render_ms = 0u;
 static std::uint32_t g_max_parse_ms = 0u;
 
 static void core_push_list(const std::uint8_t* data, std::size_t len, void*) {
+  // Local Core paints reclaim the panel from a phone-pushed screen. Without
+  // this, CALL/EVENT/ALERT overlays (and any other local list) called
+  // show_current while local_owns was still false and never reached the LCD —
+  // the companion Notifications list kept showing instead.
+  g_local_owns_screen = true;
+  g_core.set_local_owns_screen(true);
   const sdp::PushStats s = g_interp.push_list(data, len);
   // Split so the next reading says whether the cost is the 33 list parses or
   // the 30 rasterise+SPI tile passes (N-13 follow-up).

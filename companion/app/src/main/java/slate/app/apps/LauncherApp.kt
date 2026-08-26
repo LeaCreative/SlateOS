@@ -20,11 +20,10 @@ import slate.wire.rgb
 /**
  * The app drawer. Reached by swiping right-to-left on the watch.
  *
- * Windowed paging (4 outline rows per screen). A 1 px paging sentinel
- * SCROLL_REGION (empty children, tall contentH) lets older firmware update
- * scroll offset on UP/DOWN and emit changing SCROLL_POS; CompositorHost
- * translates those into swipe. Rows sit outside the region so they do not
- * visually scroll. Newer firmware with have_scroll still forwards real SWIPE.
+ * Windowed paging (4 outline rows per screen). Do **not** emit an empty
+ * SCROLL_REGION sentinel: on current firmware (have_scroll) that steals
+ * UP/DOWN into local scroll + SCROLL_POS, and once the offset is clamped
+ * further flicks are silent on the phone. Real SWIPE reaches the host instead.
  */
 class LauncherApp(
     /** Installed JS sub-apps, newest state each time the screen is built. */
@@ -58,12 +57,15 @@ class LauncherApp(
 
     override fun onFocus(out: MutableList<HostOutbound>) {
         entries = listApps()
-        if (windowStart >= entries.size) windowStart = 0
+        // Always reopen on page 0. Keeping windowStart across visits left the
+        // drawer on the last page, so UP swipes were handled with no redraw and
+        // felt like failed gestures.
+        windowStart = 0
         LinkLog.i(
             "Launcher: onFocus — ${entries.size} JS sub-app(s): " +
                 entries.joinToString { it.id },
         )
-        out.push(render())
+        out.push(render(withHaptic = true))
     }
 
     override fun onInput(msg: HostInbound.Input, out: MutableList<HostOutbound>): Boolean {
@@ -104,7 +106,7 @@ class LauncherApp(
     private fun pageUp(out: MutableList<HostOutbound>): Boolean {
         if (windowStart <= 0) return true
         windowStart = (windowStart - VISIBLE).coerceAtLeast(0)
-        out.push(render())
+        out.push(render(withHaptic = true))
         return true
     }
 
@@ -114,15 +116,17 @@ class LauncherApp(
             (windowStart + VISIBLE).coerceAtMost(
                 (entries.size - VISIBLE).coerceAtLeast(0),
             )
-        out.push(render())
+        out.push(render(withHaptic = true))
         return true
     }
 
-    private fun render() = displayList {
+    private fun render(withHaptic: Boolean = false) = displayList {
         val chrome = WatchUiTheme.uiChrome
         palette(0, rgb(0x0000))
         palette(1, rgb(chrome))
         clear(pal(0))
+        // SHORT — motor respects watch Settings → Vibrations.
+        if (withHaptic) haptic(1)
 
         sectionBars(NavChrome.Section.Launcher)
 
@@ -139,11 +143,6 @@ class LauncherApp(
                 color = pal(1), scale = TEXT_SCALE, text = "No sub-apps installed",
             )
         } else {
-            val multiPage = rows.size > VISIBLE
-            if (multiPage) {
-                // Empty sentinel: contentH >> h so set_scroll_offset can move.
-                scrollRegion(y = 0, h = 1, contentH = 240) { }
-            }
             val pageCount = (rows.size + VISIBLE - 1) / VISIBLE
             val pageIndex = windowStart / VISIBLE
             pageBars(pageCount, pageIndex)

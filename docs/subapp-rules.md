@@ -288,7 +288,7 @@ contacts search, translate/TTS. Matter / generic IoT still deferred — HA is
 ### 8.5 `slate.calendar` / `slate.alarms` / `slate.home` / `slate.health`
 
 ```js
-slate.calendar.fetch({ limit: 5 })
+slate.calendar.fetch({ limit: 12 })
 slate.alarms.set({ whenMs, label })  // backend: Phone bridges → clock|exact
 slate.home.refresh() / toggle(id) / set(id, { brightness })
 slate.health.fetch({ range: 'today' }) / watch()

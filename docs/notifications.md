@@ -28,7 +28,9 @@ NLS access is **not** a runtime permission. `requestPermissions()` cannot grant 
 
 | Moment | Behaviour |
 |--------|-----------|
-| New stub arrives | Wake + **DOUBLE** haptic (two short pulses); amber glyph on face status bar. Rapid live UPSERTs coalesce to **one** DOUBLE within ~2.5 s |
+| New stub arrives | Wake + **DOUBLE** haptic (two short pulses); amber glyph on face status bar. Rapid live UPSERTs coalesce to **one** DOUBLE within ~2.5 s. If watch **Notif popup** is On, also raise full-screen **ALERT** for that title only (OK dismisses; CALL still wins). Companion drops any focused sub-app first so the overlay is not covered by the list |
+| Companion Notifications app | Paged outline rows (4/page), same chrome as the local shade — not SCROLL_REGION (u8 Y wrap used to overlap buttons) |
+| Calendar reminder | Phone schedules from CalendarContract when watch **Cal popup** is On → SYSTEM `EVENT_ALERT` → full-screen **EVENT** overlay + SHORT |
 | Reconnect / NLS resync | Same UPSERT with **FLAG_SILENT** — shade restored, **no** wake/haptic. Live posts stay loud. NLS `onListenerConnected` also silent + skip unchanged `sameForWatch` + 15s debounce (OEM reconnect storms) |
 | Swipe **down** on face | Open Notifications shade (title buttons) |
 | Tap a row | Watch sends INPUT `NOTIF_REQ` (0xE2); companion replies SYSTEM `BODY`; detail screen |
@@ -56,6 +58,7 @@ Stub keys are capped at **64** UTF-8 bytes (matching the codec). Longer Android 
 | `0x04` BODY | phone→watch | key + body text (on demand) |
 | `0x06` CALL_ALERT | phone→watch | caller label |
 | `0x07` CALL_END | phone→watch | dismiss call screen |
+| `0x08` EVENT_ALERT | phone→watch | calendar label (full-screen EVENT when Cal popup On) |
 
 Watch → phone body request uses INPUT extension `0xE2` (`NOTIF_REQ`): `[op][key_len][key…]`.
 
@@ -67,7 +70,7 @@ Stub store: up to 24 entries, no resident body text (detail buffer is separate o
 
 1. Prefer `CallMonitor` + `READ_PHONE_STATE` (TelephonyCallback / PhoneStateListener).
 2. If permission is missing: ongoing **CALL**-category notifications raise `CALL_ALERT` as fallback (no double-fire when telephony is active).
-3. Watch: Call screen with caller label, **TRIPLE_LONG** haptic (three long pulses), auto-dismiss after **10 s** (or button / `CALL_END`). No answer/decline.
+3. Watch: Call screen with caller label, **TRIPLE_LONG** haptic (three long pulses), auto-dismiss after **10 s** (or **OK** / `CALL_END`). No answer/decline. Same overlay chrome as EVENT/ALERT.
 
 ## Manual check
 

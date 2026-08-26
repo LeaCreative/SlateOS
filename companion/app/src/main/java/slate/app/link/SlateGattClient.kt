@@ -111,6 +111,15 @@ class SlateGattClient(
      */
     private var txCccdBounce: Bounce = Bounce.None
     private var lastTxBounceMs = 0L
+    private var bounceStartedMs = 0L
+    private val bounceWatchdog = Runnable {
+        if (txCccdBounce == Bounce.None) return@Runnable
+        LinkLog.w(
+            "TX CCCD bounce stuck in $txCccdBounce — clearing " +
+                "(descriptor write likely lost to ATT busy)",
+        )
+        txCccdBounce = Bounce.None
+    }
 
     private enum class Bounce { None, Disabling, Enabling }
 
@@ -643,6 +652,7 @@ class SlateGattClient(
         discoveryStarted = false
         notifyReady = false
         txCccdBounce = Bounce.None
+        bleHandler.removeCallbacks(bounceWatchdog)
         writing.set(false)
         gapUntilMs = 0L
         rxChar = null
@@ -693,12 +703,28 @@ class SlateGattClient(
      * Rewrite TX CCCD 0→1 so the watch emits `BLE_GAP_EVENT_SUBSCRIBE` and
      * sends HELLO_OFFER. No-op while a bounce is already in flight or if the
      * last one was recent — swipe-to-launcher can call this repeatedly.
+     *
+     * Must not race the SDP write pump: Android allows one ATT write; a CCCD
+     * write started while [writing] is set returns busy with no callback and
+     * left [txCccdBounce] stuck, so every later swipe logged
+     * "bounce already in flight" and the session never reached Ready.
      */
     fun resubscribeTx() {
-        bleHandler.post { resubscribeTxLocked() }
+        bleHandler.post { resubscribeTxLocked(force = false) }
     }
 
-    private fun resubscribeTxLocked() {
+    /** Clear a wedged bounce and retry immediately (HELLO desync recovery). */
+    fun forceResubscribeTx() {
+        bleHandler.post {
+            bleHandler.removeCallbacks(bounceWatchdog)
+            txCccdBounce = Bounce.None
+            // Allow immediate retry even if the last attempt was recent.
+            lastTxBounceMs = 0L
+            resubscribeTxLocked(force = true)
+        }
+    }
+
+    private fun resubscribeTxLocked(force: Boolean) {
         val g = gatt
         val tx = txChar
         if (g == null || tx == null || !notifyReady) {
@@ -706,33 +732,61 @@ class SlateGattClient(
             return
         }
         if (txCccdBounce != Bounce.None) {
-            LinkLog.i("resubscribeTx skipped — bounce already in flight")
-            return
+            val age = System.currentTimeMillis() - bounceStartedMs
+            if (!force && age < TX_BOUNCE_STUCK_MS) {
+                LinkLog.i("resubscribeTx skipped — bounce already in flight")
+                return
+            }
+            LinkLog.w("resubscribeTx — clearing stuck bounce (age=${age}ms)")
+            bleHandler.removeCallbacks(bounceWatchdog)
+            txCccdBounce = Bounce.None
         }
         val now = System.currentTimeMillis()
-        if (now - lastTxBounceMs < TX_BOUNCE_MIN_INTERVAL_MS) {
+        if (!force && now - lastTxBounceMs < TX_BOUNCE_MIN_INTERVAL_MS) {
             LinkLog.i("resubscribeTx skipped — too soon")
             return
         }
+        if (writing.get() || !writeQueue.isEmpty()) {
+            // Retry once the pump is idle rather than issuing a doomed CCCD write.
+            LinkLog.i("resubscribeTx deferred — write pump busy")
+            bleHandler.postDelayed({ resubscribeTxLocked(force = force) }, 80L)
+            return
+        }
         lastTxBounceMs = now
+        bounceStartedMs = now
         txCccdBounce = Bounce.Disabling
+        bleHandler.removeCallbacks(bounceWatchdog)
+        bleHandler.postDelayed(bounceWatchdog, TX_BOUNCE_STUCK_MS)
         LinkLog.w("bouncing TX CCCD — forcing watch HELLO_OFFER (N-23)")
-        writeCccd(g, tx, enable = false, label = "TX")
+        if (!writeCccd(g, tx, enable = false, label = "TX")) {
+            LinkLog.w("TX CCCD disable refused — bounce aborted")
+            bleHandler.removeCallbacks(bounceWatchdog)
+            txCccdBounce = Bounce.None
+        }
     }
 
     private fun onTxBounceDescriptorWrite(g: BluetoothGatt, status: Int) {
         val tx = txChar
         if (tx == null || status != BluetoothGatt.GATT_SUCCESS) {
             LinkLog.w("TX CCCD bounce failed status=$status")
+            bleHandler.removeCallbacks(bounceWatchdog)
             txCccdBounce = Bounce.None
             return
         }
         when (txCccdBounce) {
             Bounce.Disabling -> {
                 txCccdBounce = Bounce.Enabling
-                writeCccd(g, tx, enable = true, label = "TX")
+                bounceStartedMs = System.currentTimeMillis()
+                bleHandler.removeCallbacks(bounceWatchdog)
+                bleHandler.postDelayed(bounceWatchdog, TX_BOUNCE_STUCK_MS)
+                if (!writeCccd(g, tx, enable = true, label = "TX")) {
+                    LinkLog.w("TX CCCD enable refused — bounce aborted")
+                    bleHandler.removeCallbacks(bounceWatchdog)
+                    txCccdBounce = Bounce.None
+                }
             }
             Bounce.Enabling -> {
+                bleHandler.removeCallbacks(bounceWatchdog)
                 txCccdBounce = Bounce.None
                 LinkLog.i("TX CCCD bounce complete — watch should HELLO")
             }
@@ -977,17 +1031,22 @@ class SlateGattClient(
      * has more than one message outstanding, and pacing it would cut transfer
      * throughput by more than half.
      *
-     * [gapUntilMs] is what stops [sendMessage] → [pumpWrites] from racing past
-     * the delayed resume while a producer is still enqueueing.
+     * [gapUntilMs] must be armed even when the queue is empty after the write.
+     * Fast adapters (calendar, empty query) enqueue the *next* display list
+     * only after the first write has completed — historically `!isEmpty()`
+     * skipped the gap, so Fetching (55 B) and the result (170 B) went out
+     * ~100 ms apart and the watch kept Fetching. [pumpWrites] already waits
+     * on [gapUntilMs] when a later [sendMessage] posts it.
      */
     private fun continuePump() {
-        val gap = lastPktEndedMessage &&
+        val needGap = lastPktEndedMessage &&
             lastPktChannel != SdpFrame.CHAN_OTA &&
-            !writeQueue.containsChannel(SdpFrame.CHAN_OTA) &&
-            !writeQueue.isEmpty()
-        if (gap) {
+            !writeQueue.containsChannel(SdpFrame.CHAN_OTA)
+        if (needGap) {
             gapUntilMs = System.currentTimeMillis() + INTER_MESSAGE_GAP_MS
-            bleHandler.postDelayed({ pumpWrites() }, INTER_MESSAGE_GAP_MS)
+            if (!writeQueue.isEmpty()) {
+                bleHandler.postDelayed({ pumpWrites() }, INTER_MESSAGE_GAP_MS)
+            }
         } else {
             pumpWrites()
         }
@@ -1029,7 +1088,7 @@ class SlateGattClient(
         ch: BluetoothGattCharacteristic,
         enable: Boolean,
         label: String,
-    ) {
+    ): Boolean {
         val cccd = ch.getDescriptor(SlateGattIds.CCCD)
         if (cccd == null) {
             LinkLog.w("CCCD missing on $label")
@@ -1038,7 +1097,7 @@ class SlateGattClient(
                 update { copy(notifyReady = true) }
                 bleHandler.post { pumpWrites() }
             }
-            return
+            return false
         }
         val value = if (enable) {
             BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
@@ -1046,15 +1105,17 @@ class SlateGattClient(
             BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
         }
         val action = if (enable) "enable" else "disable"
-        if (Build.VERSION.SDK_INT >= 33) {
+        return if (Build.VERSION.SDK_INT >= 33) {
             val rc = g.writeDescriptor(cccd, value)
             LinkLog.i("writeDescriptor($label CCCD $action) rc=$rc")
+            rc == BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             cccd.value = value
             @Suppress("DEPRECATION")
             val ok = g.writeDescriptor(cccd)
             LinkLog.i("writeDescriptor($label CCCD $action legacy)=$ok")
+            ok
         }
     }
 
@@ -1134,6 +1195,11 @@ class SlateGattClient(
     }
 
     private fun dispatchOta(msg: ByteArray) {
+        val op = if (msg.isNotEmpty()) msg[0].toInt() and 0xFF else -1
+        LinkLog.i("OTA ← op=$op len=${msg.size}")
+        if (otaListeners.isEmpty()) {
+            LinkLog.w("OTA ← no listener (BEGIN/CHUNK reply dropped)")
+        }
         for (l in otaListeners) {
             try {
                 l(msg)
@@ -1141,6 +1207,18 @@ class SlateGattClient(
                 LinkLog.e("ota listener", t)
             }
         }
+    }
+
+    /**
+     * Drop queued ATT writes that are not channel-5 OTA.
+     *
+     * Call before / while starting OTA so a leftover DISPLAY/SYSTEM dump
+     * cannot win the watch's single-slot inbox ahead of BEGIN. Sequence
+     * counters are preserved.
+     */
+    fun flushNonOtaWrites(reason: String) {
+        writeQueue.clearExcept(SdpFrame.CHAN_OTA)
+        LinkLog.i("write queue flushed (kept OTA only) — $reason")
     }
 
     private fun dispatchDiag(msg: ByteArray) {
@@ -1193,6 +1271,8 @@ class SlateGattClient(
         private const val SCAN_TIMEOUT_MS = 8_000L
         private const val GATT_SETTLE_MS = 400L
         private const val TX_BOUNCE_MIN_INTERVAL_MS = 2_000L
+        /** If onDescriptorWrite never arrives, clear [txCccdBounce] so recovery can retry. */
+        private const val TX_BOUNCE_STUCK_MS = 2_500L
 
         /** Minimum gap between "not ready" log lines. */
         private const val NOT_READY_LOG_INTERVAL_MS = 5_000L

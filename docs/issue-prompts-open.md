@@ -3,11 +3,57 @@
 > **This file is the single point of truth for open work.** `issues.md` is older
 > and now partial; where they disagree, this file wins. Capability inventory
 > (what works today): [`capabilities.md`](capabilities.md). Updated
-> **20 August 2026**.
+> **26 August 2026**.
 
 ---
 
-## Current state (20 Aug 2026)
+## Current state (26 Aug 2026)
+
+### Calendar / notif full-screen popups + universal SHORT (`0.8.2-p99` / m28)
+
+Watch settings **Cal popup** / **Notif popup** (SETTINGS_SYNC v6). Calendar
+reminders: phone AlarmManager → SYSTEM `EVENT_ALERT` → full-screen EVENT overlay
+(OK dismisses, SHORT haptic). Loud stubs can also raise ALERT when Notif popup
+is on; CALL still wins. Successful local/input taps buzz SHORT when Vibrations
+is on. Companion schedules only when Cal popup is synced on.
+
+### OTA stuck on Sending BEGIN (`0.8.2-p98` / m27)
+
+BEGIN wrote successfully; a CREDIT-sized TX notify arrived ~1.7 s later, then
+only CONTROL CREDIT spam — no chunks. `awaitBeginAck` required both CREDIT and
+ACK; NimBLE often drops the second of two back-to-back OTA notifies. p98 logs
+OTA RX, flushes non-OTA writes before BEGIN, accepts either half alone, and
+resends BEGIN; m27 sends ACK before CREDIT and retries a failed notify.
+
+### Launcher page swipe silent on m25 (`0.8.2-p97` / m26)
+
+Empty SCROLL_REGION paging sentinels made have_scroll steal UP/DOWN into
+SCROLL_POS; when offset was already clamped, further flicks emitted identical
+offsets and the phone ignored them. Removed sentinels (real SWIPE); firmware
+resets scroll_offset on each new display list.
+
+### Swipe needs several tries (`0.8.2-p95`)
+
+Log: Ready-edge notif/settings CONTROL delayed the first launcher DISPLAY
+(~2.5 s / rc=201); SCROLL_POS from one flick fired 2–3 synthetic page turns
+so later ones were silent no-ops; launcher kept `windowStart` on the last page
+across opens. p95 debounces SCROLL_POS, resets drawer to page 0 on focus, and
+adds SHORT haptic on successful open/page (watch Vibrations setting).
+
+### Launcher stuck: session Connected, bounce in flight (`0.8.2-p93`)
+
+Swipe deferred with `session=Connected` while CREDIT kept arriving (watch Ready,
+phone never got HELLO_OFFER). TX CCCD bounce started during a busy ATT write,
+got no descriptor callback, and stayed "in flight" forever. p93 times out the
+bounce, refuses CCCD writes that fail, waits for the write pump to idle, and
+`forceResubscribeTx` on deferred launcher / CREDIT-without-HELLO.
+
+### Calendar stuck on Fetching (`0.8.2-p91`)
+
+Fetch and result list both ran (55 B then 170 B ~100 ms later), but the GATT
+write pump only armed its inter-message gap when the queue was already
+non-empty. Fast calendar replies bypassed the gap; the watch single-slot inbox
+kept the Fetching frame. p91 arms the gap after every message-ending write.
 
 ### OTA cancel left watch frozen (`0.8.2-p90` / m25)
 

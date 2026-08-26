@@ -67,6 +67,9 @@ Ingest on_system_message(Store* store, const std::uint8_t* msg, std::size_t len)
   if (op == kOpCallAlert) {
     return Ingest::CallAlert;
   }
+  if (op == kOpEventAlert) {
+    return Ingest::EventAlert;
+  }
   if (op == kOpCallEnd) {
     return Ingest::CallEnd;
   }
@@ -183,18 +186,25 @@ bool parse_body(const std::uint8_t* msg, std::size_t len, char* key_out,
   return true;
 }
 
-bool parse_call_alert(const std::uint8_t* msg, std::size_t len, char* caller_out,
-                      std::uint8_t caller_cap, std::uint8_t* caller_len_out) {
-  if (msg == nullptr || len < 2u || msg[0] != kOpCallAlert || caller_out == nullptr ||
-      caller_len_out == nullptr) {
+bool parse_label_alert(const std::uint8_t* msg, std::size_t len,
+                       std::uint8_t expected_op, char* label_out,
+                       std::uint8_t label_cap, std::uint8_t* label_len_out) {
+  if (msg == nullptr || len < 2u || msg[0] != expected_op || label_out == nullptr ||
+      label_len_out == nullptr) {
     return false;
   }
   const std::uint8_t clen = msg[1];
   if (static_cast<std::size_t>(2u + clen) > len) {
     return false;
   }
-  copy_str(caller_out, caller_cap, msg + 2, clen, caller_len_out);
+  copy_str(label_out, label_cap, msg + 2, clen, label_len_out);
   return true;
+}
+
+bool parse_call_alert(const std::uint8_t* msg, std::size_t len, char* caller_out,
+                      std::uint8_t caller_cap, std::uint8_t* caller_len_out) {
+  return parse_label_alert(msg, len, kOpCallAlert, caller_out, caller_cap,
+                           caller_len_out);
 }
 
 void mark_all_stale(Store* store, bool stale) {

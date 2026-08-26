@@ -208,6 +208,7 @@ public:
       local_state().notif_sel = 0u;
     }
     local_state().screen = local::Screen::Notifs;
+    buzz_short();
     show_current();
   }
 
@@ -216,6 +217,7 @@ public:
     wake_display();
     local_state().settings_sel = 0u;
     local_state().screen = local::Screen::Settings;
+    buzz_short();
     show_current();
   }
 
@@ -230,6 +232,7 @@ public:
     wake_display();
     dismiss_notif_detail_if_needed();
     local_state().screen = local::Screen::Face;
+    buzz_short();
     show_current();
   }
 
@@ -252,7 +255,10 @@ private:
   void save_settings();
   void dismiss_notif_detail_if_needed();
   void enter_call(const char* caller, std::uint8_t caller_len);
+  void enter_overlay(const char* headline, const char* label,
+                     std::uint8_t label_len, std::uint8_t haptic_pattern);
   void end_call_screen();
+  void buzz_short();
 
   Hooks hooks_{};
   bma::Driver* bma_ = nullptr;

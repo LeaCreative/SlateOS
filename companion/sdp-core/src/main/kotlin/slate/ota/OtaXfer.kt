@@ -26,8 +26,11 @@ const val OTA_OP_NAK: Byte = 0x12.toByte()
 
 // ── Window constants ──────────────────────────────────────────────────────────
 
-/** Firmware initial and refill window in bytes. */
-const val OTA_WINDOW_BYTES: Int = 2048
+/**
+ * Firmware initial and refill window in bytes (N-19: one chunk = lock-step
+ * with the single-slot AppInbox). Must match `ota::kWindowBytes`.
+ */
+const val OTA_WINDOW_BYTES: Int = 512
 
 /** Firmware hard cap on CHUNK data length. */
 const val OTA_MAX_CHUNK_BYTES: Int = 512

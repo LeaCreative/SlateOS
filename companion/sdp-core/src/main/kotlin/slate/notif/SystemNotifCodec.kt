@@ -14,6 +14,8 @@ object SystemNotifCodec {
     const val OP_BODY: Int = 0x04
     const val OP_CALL_ALERT: Int = 0x06
     const val OP_CALL_END: Int = 0x07
+    /** Calendar appointment popup — same wire shape as CALL_ALERT. */
+    const val OP_EVENT_ALERT: Int = 0x08
 
     const val FLAG_ONGOING: Int = 1 shl 0
     const val FLAG_CLEARABLE: Int = 1 shl 1
@@ -86,6 +88,16 @@ object SystemNotifCodec {
         val c = utf8(caller, 48)
         val out = ByteArray(2 + c.size)
         out[0] = OP_CALL_ALERT.toByte()
+        out[1] = c.size.toByte()
+        System.arraycopy(c, 0, out, 2, c.size)
+        return out
+    }
+
+    /** Calendar EVENT overlay label (title / time). Same framing as call alert. */
+    fun encodeEventAlert(label: String): ByteArray {
+        val c = utf8(label, 48)
+        val out = ByteArray(2 + c.size)
+        out[0] = OP_EVENT_ALERT.toByte()
         out[1] = c.size.toByte()
         System.arraycopy(c, 0, out, 2, c.size)
         return out

@@ -15,8 +15,8 @@
 | Piece | Identity |
 |---|---|
 | Accuracy after ACC_CONF `0x28` | **Acceptable** (operator, 10 Aug) |
-| Last packaged DFU | `build/dfu/slate-dfu.zip` — SHA-256 prefix **`EB04CD78EB7F`** (`0.1.0-m24 Aug 20 13:24`, MCUBoot 0.1.24). OTA needed; wrist may still be m21. |
-| Companion APK | **`0.8.2-p88`** (versionCode **89**) — adaptive conn priority (Ambient idle / Active focused / Streaming camera). |
+| Last packaged DFU | `build/dfu/slate-dfu.zip` — SHA-256 prefix **`681496E9325C`** (`0.1.0-m28`, MCUBoot 0.1.28, 161572 B). OTA needed. |
+| Companion APK | **`0.8.2-p99`** (versionCode **100**) — calendar/notif popups + SETTINGS_SYNC v6. |
 | Host tests | Run with `-E ble_link` (`ble_link` still fails on purpose until investigated) |
 | Link RAM slack | **~3016 B** (`__StackLimit` − `__heap_end__`); static RAM ~89% after I-19 ScreenBlock reclaim |
 
@@ -34,9 +34,10 @@
 
 ### Local resilient core
 - **Face:** time, date, optional steps, battery, link cue, trial amber bar, version/diag overlay (all of Face diag, including the version line, hide together).
-- **Settings** (swipe face **left→right**): raise-to-wake + Soft/Normal/Hard sensitivity, shake-to-wake (default Off) + sensitivity, display timeout (incl. never), show steps, face diag, HR. Bidirectional `SETTINGS_SYNC` v4 (0x21) with phone; persisted (`SLTY`).
+- **Settings** (swipe face **left→right**): raise-to-wake + Soft/Normal/Hard sensitivity, shake-to-wake (default Off) + sensitivity, display timeout (incl. never), show steps, face diag, HR, Vibrations, **Cal popup**, **Notif popup**. Bidirectional `SETTINGS_SYNC` v6 (0x21) with phone; persisted (`SLT1`).
 - **Swipe policy:** settings **right→left** → face (not launcher); launcher **left→right** → close (not settings); face **right→left** → launcher when linked.
-- **Notifs shade** (swipe down from face): SYSTEM ch4 stubs (notification titles); body on demand via INPUT `NOTIF_REQ` + SYSTEM `BODY`. Amber status glyph while stubs remain. Live stubs wake + DOUBLE haptic; **reconnect bulk sync and NLS resync use FLAG_SILENT** (no wake/haptic — needs matching firmware). Companion also skips unchanged NLS re-ingests and debounces NLS reconnect storms (`0.8.2-p65`).
+- **Notifs shade** (swipe down from face): SYSTEM ch4 stubs (notification titles); body on demand via INPUT `NOTIF_REQ` + SYSTEM `BODY`. Amber status glyph while stubs remain. Live stubs wake + DOUBLE haptic; **reconnect bulk sync and NLS resync use FLAG_SILENT** (no wake/haptic — needs matching firmware). Companion also skips unchanged NLS re-ingests and debounces NLS reconnect storms (`0.8.2-p65`). Optional full-screen **ALERT** when **Notif popup** is On.
+- **Calendar EVENT** overlay when **Cal popup** is On (phone AlarmManager → `EVENT_ALERT`); OK dismisses; SHORT haptic.
 - Display sleep (default **20 s**, configurable); wake on button, double-tap, **raise-to-wake**, optional **shake-to-wake**, charger edge, alerts.
 - Offline launcher swipe → “not connected”.
 - Haptics via FreeRTOS timer motor driver.

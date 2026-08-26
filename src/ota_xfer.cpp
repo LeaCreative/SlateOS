@@ -69,7 +69,12 @@ void Receiver::send_credit() {
   }
   std::uint8_t msg[3] = {kOpCredit};
   wr_u16(msg + 1, credit_);
-  (void)hooks_.send(msg, sizeof(msg), hooks_.ctx);
+  // Retry once: NimBLE often refuses a second notify while the first is
+  // still queued, and BEGIN used to send CREDIT then ACK — losing the ACK
+  // left the phone stuck in awaitBeginAck.
+  if (!hooks_.send(msg, sizeof(msg), hooks_.ctx)) {
+    (void)hooks_.send(msg, sizeof(msg), hooks_.ctx);
+  }
 }
 
 void Receiver::send_ack() {
@@ -79,7 +84,9 @@ void Receiver::send_ack() {
   std::uint8_t msg[7] = {kOpAck};
   wr_u16(msg + 1, id_);
   wr_u32(msg + 3, received_);
-  (void)hooks_.send(msg, sizeof(msg), hooks_.ctx);
+  if (!hooks_.send(msg, sizeof(msg), hooks_.ctx)) {
+    (void)hooks_.send(msg, sizeof(msg), hooks_.ctx);
+  }
 }
 
 void Receiver::send_nak(NakReason reason) {
@@ -91,7 +98,9 @@ void Receiver::send_nak(NakReason reason) {
     return;
   }
   const std::uint8_t msg[2] = {kOpNak, static_cast<std::uint8_t>(reason)};
-  (void)hooks_.send(msg, sizeof(msg), hooks_.ctx);
+  if (!hooks_.send(msg, sizeof(msg), hooks_.ctx)) {
+    (void)hooks_.send(msg, sizeof(msg), hooks_.ctx);
+  }
 }
 
 void Receiver::on_message(const std::uint8_t* msg, std::size_t len) {
@@ -154,8 +163,11 @@ void Receiver::on_message(const std::uint8_t* msg, std::size_t len) {
       active_ = true;
       touched_ = true;
       last_nak_ = NakReason::Ok;
-      send_credit();
+      // ACK first: the companion can proceed from ACK alone; CREDIT is the
+      // refill. Historical CREDIT-then-ACK lost the second notify under mbuf
+      // pressure and left OTA stuck on "Sending BEGIN".
       send_ack();
+      send_credit();
       break;
     }
     case kOpChunk: {

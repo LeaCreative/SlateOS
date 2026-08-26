@@ -169,6 +169,17 @@ class SdpWriteQueueTest {
     }
 
     @Test
+    fun clearExceptKeepsOtaDropsOthers() {
+        val q = SdpWriteQueue()
+        q.enqueueMessage(SdpFrame.CHAN_DISPLAY, ByteArray(20) { 0xD1.toByte() })
+        q.enqueueMessage(SdpFrame.CHAN_OTA, ByteArray(40) { 0x5A })
+        q.enqueueMessage(SdpFrame.CHAN_SYSTEM, ByteArray(10) { 0x04 })
+        q.clearExcept(SdpFrame.CHAN_OTA)
+        assertEquals(SdpFrame.CHAN_OTA, q.poll()!!.channel)
+        assertNull(q.poll())
+    }
+
+    @Test
     fun requeueFrontRestoresPacket() {
         val q = SdpWriteQueue()
         q.enqueueMessage(SdpFrame.CHAN_CONTROL, byteArrayOf(0x0A))

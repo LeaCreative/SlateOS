@@ -80,6 +80,16 @@ class SdpWriteQueue {
     }
 
     /**
+     * Drop every queued packet whose channel is not [keepChannel].
+     * Preserves message contiguity for any kept multi-fragment message.
+     */
+    fun clearExcept(keepChannel: Int) {
+        synchronized(lock) {
+            pkts.removeAll { it.channel != keepChannel }
+        }
+    }
+
+    /**
      * Drop queued packets **and** restart every channel sequence at zero.
      *
      * Call on connect. The watch's reassembler resets its expected sequence

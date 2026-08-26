@@ -10,15 +10,16 @@ import slate.generated.SdpWire
  * their own point of view, which is what stops them overwriting each other
  * forever when the user has edited on both sides.
  *
- * Wire v5: [op][version][revision:u32 LE][tiltEnabled][wakeSeconds]
+ * Wire v6: [op][version][revision:u32 LE][tiltEnabled][wakeSeconds]
  *          [showSteps][showDiag][hrEnabled]
  *          [uiChrome:u16 LE][faceBright:u16 LE][faceDim:u16 LE]
  *          [raiseSensitivity][shakeEnabled][shakeSensitivity][hapticEnabled]
+ *          [calendarPopup][notifFullscreen]
  */
 object WatchSettings {
     const val OP: Int = SdpWire.ControlOp.SETTINGS_SYNC
-    const val WIRE_VERSION: Int = 5
-    const val PAYLOAD_BYTES: Int = 21
+    const val WIRE_VERSION: Int = 6
+    const val PAYLOAD_BYTES: Int = 23
 
     const val DEFAULT_UI_CHROME: Int = 0xFFFF
     const val DEFAULT_FACE_BRIGHT: Int = 0xFFFF
@@ -42,17 +43,6 @@ object WatchSettings {
 
     fun clampSens(v: Int): Int = if (v in 0..2) v else SENS_NORMAL
 
-    /**
-     * The synced subset of the watch's settings.
-     *
-     * Legacy BMA any-motion `tiltSensitivity` is not synced. Raise and shake
-     * each have Soft/Normal/Hard. Shake defaults Off (InfiniTime parity).
-     *
-     * `hrEnabled` is a master gate: Off keeps the HRS3300 asleep; On allows
-     * on-demand measurement (not continuous heart rate).
-     *
-     * Theme colours are RGB565 (same packing as SDP RGB ops).
-     */
     data class Payload(
         val revision: Long = 0L,
         val tiltEnabled: Boolean = true,
@@ -74,6 +64,10 @@ object WatchSettings {
         val shakeSensitivity: Int = SENS_NORMAL,
         /** Master gate for the haptic motor. Off silences all vibration patterns. */
         val hapticEnabled: Boolean = true,
+        /** Full-screen EVENT overlay for calendar reminders. */
+        val calendarPopup: Boolean = false,
+        /** Full-screen ALERT overlay for loud notification stubs. */
+        val notifFullscreen: Boolean = false,
     )
 
     fun encode(p: Payload): ByteArray {
@@ -96,6 +90,8 @@ object WatchSettings {
         out[18] = if (p.shakeEnabled) 1 else 0
         out[19] = clampSens(p.shakeSensitivity).toByte()
         out[20] = if (p.hapticEnabled) 1 else 0
+        out[21] = if (p.calendarPopup) 1 else 0
+        out[22] = if (p.notifFullscreen) 1 else 0
         return out
     }
 
@@ -103,8 +99,6 @@ object WatchSettings {
     fun decode(msg: ByteArray): Payload? {
         if (msg.size < PAYLOAD_BYTES) return null
         if (msg[0].toInt() and 0xFF != OP) return null
-        // Unknown future versions are ignored rather than guessed at: misreading
-        // a settings message silently changes what the watch does.
         if (msg[1].toInt() and 0xFF != WIRE_VERSION) return null
         val rev = (msg[2].toLong() and 0xFF) or
             ((msg[3].toLong() and 0xFF) shl 8) or
@@ -124,10 +118,11 @@ object WatchSettings {
             shakeEnabled = (msg[18].toInt() and 0xFF) != 0,
             shakeSensitivity = clampSens(msg[19].toInt() and 0xFF),
             hapticEnabled = (msg[20].toInt() and 0xFF) != 0,
+            calendarPopup = (msg[21].toInt() and 0xFF) != 0,
+            notifFullscreen = (msg[22].toInt() and 0xFF) != 0,
         )
     }
 
-    /** True when the two carry different settings, revision aside. */
     fun differs(a: Payload, b: Payload): Boolean =
         a.tiltEnabled != b.tiltEnabled ||
             a.wakeSeconds != b.wakeSeconds ||
@@ -140,17 +135,10 @@ object WatchSettings {
             a.raiseSensitivity != b.raiseSensitivity ||
             a.shakeEnabled != b.shakeEnabled ||
             a.shakeSensitivity != b.shakeSensitivity ||
-            a.hapticEnabled != b.hapticEnabled
+            a.hapticEnabled != b.hapticEnabled ||
+            a.calendarPopup != b.calendarPopup ||
+            a.notifFullscreen != b.notifFullscreen
 
-    /**
-     * Should [incoming] replace [current]?
-     *
-     * Higher revision wins. Equal revision with identical content is a no-op.
-     * Equal revision with *different* content is a real conflict — both sides
-     * edited without seeing each other — and the watch wins, so this side (the
-     * phone) yields. The firmware runs the identical rule with
-     * `selfIsWatch = true`, so the two reach the same verdict independently.
-     */
     fun shouldApply(
         current: Payload,
         incoming: Payload,
@@ -162,17 +150,8 @@ object WatchSettings {
         return !selfIsWatch
     }
 
-    /**
-     * Revision to stamp on a local edit: one past anything either side has shown.
-     *
-     * This is what makes the counter a Lamport clock rather than a per-side
-     * sequence number, and it is the whole reason last-writer-wins still holds
-     * after both ends have been offline and edited.
-     */
     fun nextRevision(localRev: Long, highestSeen: Long): Long {
         val base = maxOf(localRev, highestSeen)
-        // Saturate rather than wrap: a wrap would make an ancient revision
-        // outrank a current one and silently resurrect old settings.
         return if (base >= 0xFFFFFFFFL) 0xFFFFFFFFL else base + 1L
     }
 

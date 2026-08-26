@@ -37,6 +37,8 @@ std::size_t encode(const Payload& p, std::uint8_t* out, std::size_t cap) {
   out[18] = p.shake_enabled ? 1u : 0u;
   out[19] = clamp_sens(p.shake_sensitivity);
   out[20] = p.haptic_enabled ? 1u : 0u;
+  out[21] = p.calendar_popup ? 1u : 0u;
+  out[22] = p.notif_fullscreen ? 1u : 0u;
   return kPayloadBytes;
 }
 
@@ -72,6 +74,8 @@ bool decode(const std::uint8_t* msg, std::size_t len, Payload* out) {
   out->shake_enabled = msg[18] ? 1u : 0u;
   out->shake_sensitivity = clamp_sens(msg[19]);
   out->haptic_enabled = msg[20] ? 1u : 0u;
+  out->calendar_popup = msg[21] ? 1u : 0u;
+  out->notif_fullscreen = msg[22] ? 1u : 0u;
   return true;
 }
 
@@ -84,7 +88,9 @@ bool differs(const Payload& a, const Payload& b) {
          a.raise_sensitivity != b.raise_sensitivity ||
          a.shake_enabled != b.shake_enabled ||
          a.shake_sensitivity != b.shake_sensitivity ||
-         a.haptic_enabled != b.haptic_enabled;
+         a.haptic_enabled != b.haptic_enabled ||
+         a.calendar_popup != b.calendar_popup ||
+         a.notif_fullscreen != b.notif_fullscreen;
 }
 
 bool should_apply(const Payload& current, const Payload& incoming,
@@ -133,6 +139,8 @@ void apply_to(const Payload& p, local::Settings* s) {
   s->shake_enabled = p.shake_enabled ? 1u : 0u;
   s->shake_sensitivity = clamp_sens(p.shake_sensitivity);
   s->haptic_enabled = p.haptic_enabled ? 1u : 0u;
+  s->calendar_popup = p.calendar_popup ? 1u : 0u;
+  s->notif_fullscreen = p.notif_fullscreen ? 1u : 0u;
 }
 
 Payload from(const local::Settings& s, std::uint32_t revision) {
@@ -150,6 +158,8 @@ Payload from(const local::Settings& s, std::uint32_t revision) {
   p.shake_enabled = s.shake_enabled ? 1u : 0u;
   p.shake_sensitivity = clamp_sens(s.shake_sensitivity);
   p.haptic_enabled = s.haptic_enabled ? 1u : 0u;
+  p.calendar_popup = s.calendar_popup ? 1u : 0u;
+  p.notif_fullscreen = s.notif_fullscreen ? 1u : 0u;
   return p;
 }
 

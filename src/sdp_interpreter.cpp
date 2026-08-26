@@ -486,6 +486,10 @@ PushStats Interpreter::push_list(const std::uint8_t* data, std::size_t size) {
   std::memcpy(staging_, data, size);
   std::memcpy(retained_, staging_, size);
   retained_len_ = size;
+  // New list = new scroll context. Keeping the previous offset left empty
+  // paging sentinels clamped at max_off so further UP gestures emitted
+  // identical SCROLL_POS and the phone ignored them (silent flicks).
+  scroll_offset_ = 0u;
   if (vr.saw_retain) {
     retain_ttl_s_ = vr.retain_ttl_s;
   }

@@ -126,17 +126,23 @@ bool Core::on_settings_swipe(bool next) {
   }
   start = static_cast<std::uint8_t>(
       (start / local::kSettingsPageRows) * local::kSettingsPageRows);
+  bool moved = false;
   if (next) {
     const std::uint8_t nxt =
         static_cast<std::uint8_t>(start + local::kSettingsPageRows);
     if (nxt < local::kSettingsRowCount) {
       local_state().settings_sel = nxt;
+      moved = true;
       show_current();
     }
   } else if (start >= local::kSettingsPageRows) {
     local_state().settings_sel =
         static_cast<std::uint8_t>(start - local::kSettingsPageRows);
+    moved = true;
     show_current();
+  }
+  if (moved) {
+    buzz_short();
   }
   return true;
 }
@@ -191,7 +197,20 @@ void Core::on_system_message(const std::uint8_t* msg, std::size_t len) {
       if (!notif::parse_call_alert(msg, len, caller, notif::kCallerCap, &clen)) {
         return;
       }
-      enter_call(caller, clen);
+      enter_overlay("CALL", caller, clen, sdp::haptic_pattern::TRIPLE_LONG);
+      return;
+    }
+    case notif::Ingest::EventAlert: {
+      if (local_state().settings.calendar_popup == 0u) {
+        return;
+      }
+      char label[notif::kCallerCap];
+      std::uint8_t llen = 0u;
+      if (!notif::parse_label_alert(msg, len, notif::kOpEventAlert, label,
+                                    notif::kCallerCap, &llen)) {
+        return;
+      }
+      enter_overlay("EVENT", label, llen, sdp::haptic_pattern::SHORT);
       return;
     }
     case notif::Ingest::CallEnd:
@@ -199,9 +218,11 @@ void Core::on_system_message(const std::uint8_t* msg, std::size_t len) {
       return;
     case notif::Ingest::StubNew: {
       const bool on_call = local_state().screen == local::Screen::Call;
+      const bool popup = local_state().settings.notif_fullscreen != 0u && !on_call;
       // Coalesce: rapid live UPSERTs share one DOUBLE, not one per stub.
       // Reconnect bulk sync uses FLAG_SILENT → StubUpdate (no haptic here).
-      if (!on_call && hooks_.haptic != nullptr) {
+      // Skip DOUBLE when a full-screen ALERT will raise (one buzz only).
+      if (!on_call && !popup && hooks_.haptic != nullptr) {
         const std::uint32_t now = last_tick_ms_;
         const bool due = last_stub_haptic_ms_ == 0u ||
                          static_cast<std::uint32_t>(now - last_stub_haptic_ms_) >=
@@ -212,6 +233,23 @@ void Core::on_system_message(const std::uint8_t* msg, std::size_t len) {
         }
       }
       wake_display(5u);
+      if (popup) {
+        // Prefer the stub just ingested (new rows append at the end).
+        const notif::Entry* newest = nullptr;
+        if (notifs_.count > 0u) {
+          newest = notif::at(&notifs_,
+                             static_cast<std::uint8_t>(notifs_.count - 1u));
+        }
+        const char* title = "Notification";
+        std::uint8_t tlen = 12u;
+        if (newest != nullptr && newest->title_len > 0u) {
+          title = newest->title;
+          tlen = newest->title_len;
+        }
+        // Single ALERT overlay — never open the multi-row shade as the popup.
+        enter_overlay("ALERT", title, tlen, sdp::haptic_pattern::TRIPLE_LONG);
+        return;
+      }
       if (local_state().screen == local::Screen::Notifs ||
           local_state().screen == local::Screen::Face) {
         show_current();
@@ -259,14 +297,38 @@ void Core::dismiss_notif_detail_if_needed() {
   detail_text_[0] = '\0';
 }
 
+void Core::buzz_short() {
+  if (hooks_.haptic != nullptr) {
+    hooks_.haptic(sdp::haptic_pattern::SHORT, hooks_.ctx);
+  }
+}
+
 void Core::enter_call(const char* caller, std::uint8_t caller_len) {
+  enter_overlay("CALL", caller, caller_len, sdp::haptic_pattern::TRIPLE_LONG);
+}
+
+void Core::enter_overlay(const char* headline, const char* label,
+                         std::uint8_t label_len, std::uint8_t haptic_pattern) {
   wake_display(5u);
-  if (caller != nullptr && caller_len > 0u) {
+  // Overlays must paint even when a phone sub-app held the panel — otherwise
+  // show_current() no-ops and the wearer keeps seeing a jumbled remote list.
+  set_local_owns_screen(true);
+  if (headline != nullptr) {
+    std::size_t i = 0u;
+    while (headline[i] != '\0' && i + 1u < sizeof(local_state().alert_headline)) {
+      local_state().alert_headline[i] = headline[i];
+      ++i;
+    }
+    local_state().alert_headline[i] = '\0';
+  } else {
+    local_state().alert_headline[0] = '\0';
+  }
+  if (label != nullptr && label_len > 0u) {
     const std::uint8_t n =
-        caller_len < sizeof(local_state().alert_label)
-            ? caller_len
+        label_len < sizeof(local_state().alert_label)
+            ? label_len
             : static_cast<std::uint8_t>(sizeof(local_state().alert_label) - 1u);
-    std::memcpy(local_state().alert_label, caller, n);
+    std::memcpy(local_state().alert_label, label, n);
     local_state().alert_label[n] = '\0';
   } else {
     local_state().alert_label[0] = '\0';
@@ -274,7 +336,7 @@ void Core::enter_call(const char* caller, std::uint8_t caller_len) {
   local_state().screen = local::Screen::Call;
   call_until_ms_ = last_tick_ms_ + 10000u;
   if (hooks_.haptic != nullptr) {
-    hooks_.haptic(sdp::haptic_pattern::TRIPLE_LONG, hooks_.ctx);
+    hooks_.haptic(haptic_pattern, hooks_.ctx);
   }
   show_current();
 }
@@ -285,6 +347,7 @@ void Core::end_call_screen() {
   }
   call_until_ms_ = 0u;
   local_state().alert_label[0] = '\0';
+  local_state().alert_headline[0] = '\0';
   local_state().screen = local::Screen::Face;
   show_current();
 }
@@ -741,16 +804,19 @@ void Core::on_button_press() {
   wake_display(2u);
   if (local_state().screen == local::Screen::Alert) {
     local_state().screen = local::Screen::Face;
+    buzz_short();
     show_current();
     return;
   }
   if (local_state().screen == local::Screen::Call) {
     end_call_screen();
+    buzz_short();
     return;
   }
   if (local_state().screen == local::Screen::NotifDetail) {
     dismiss_notif_detail_if_needed();
     local_state().screen = local::Screen::Notifs;
+    buzz_short();
     show_current();
     return;
   }
@@ -759,6 +825,7 @@ void Core::on_button_press() {
       local_state().screen == local::Screen::Disconnected ||
       local_state().screen == local::Screen::Charging) {
     local_state().screen = local::Screen::Face;
+    buzz_short();
     show_current();
     return;
   }
@@ -773,10 +840,12 @@ bool Core::go_back() {
     case local::Screen::NotifDetail:
       dismiss_notif_detail_if_needed();
       local_state().screen = local::Screen::Notifs;
+      buzz_short();
       show_current();
       return true;
     case local::Screen::Call:
       end_call_screen();
+      buzz_short();
       return true;
     case local::Screen::Notifs:
     case local::Screen::Settings:
@@ -785,6 +854,7 @@ bool Core::go_back() {
     case local::Screen::Alert:
       dismiss_notif_detail_if_needed();
       local_state().screen = local::Screen::Face;
+      buzz_short();
       show_current();
       return true;
   }
@@ -793,6 +863,14 @@ bool Core::go_back() {
 
 bool Core::on_tap_elem(std::uint16_t elem_id) {
   wake_display();
+  if (local_state().screen == local::Screen::Call) {
+    if (elem_id == local::kAlertOk) {
+      end_call_screen();
+      buzz_short();
+      return true;
+    }
+    return false;
+  }
   if (local_state().screen == local::Screen::Notifs) {
     if (elem_id == local::kNotifScrollUp) {
       if (local_state().notif_sel >= local::kNotifPageRows) {
@@ -801,6 +879,7 @@ bool Core::on_tap_elem(std::uint16_t elem_id) {
       } else {
         local_state().notif_sel = 0u;
       }
+      buzz_short();
       show_current();
       return true;
     }
@@ -812,6 +891,7 @@ bool Core::on_tap_elem(std::uint16_t elem_id) {
         local_state().notif_sel = next;
         show_current();
       }
+      buzz_short();
       return true;
     }
     if (elem_id < local::kNotifRowBase) {
@@ -835,6 +915,7 @@ bool Core::on_tap_elem(std::uint16_t elem_id) {
     detail_pending_ = true;
     detail_req_ms_ = last_tick_ms_ == 0u ? 1u : last_tick_ms_;
     local_state().screen = local::Screen::NotifDetail;
+    buzz_short();
     show_current();
     if (hooks_.send_input != nullptr) {
       std::uint8_t buf[2u + notif::kKeyCap];
@@ -907,6 +988,14 @@ bool Core::on_tap_elem(std::uint16_t elem_id) {
       local_state().settings.haptic_enabled =
           local_state().settings.haptic_enabled ? 0u : 1u;
       break;
+    case local::kSettingCalendarPopup:
+      local_state().settings.calendar_popup =
+          local_state().settings.calendar_popup ? 0u : 1u;
+      break;
+    case local::kSettingNotifPopup:
+      local_state().settings.notif_fullscreen =
+          local_state().settings.notif_fullscreen ? 0u : 1u;
+      break;
     default:
       changed = false;
       break;
@@ -922,6 +1011,7 @@ bool Core::on_tap_elem(std::uint16_t elem_id) {
   if (hooks_.hr_refresh) {
     hooks_.hr_refresh(hooks_.ctx);
   }
+  buzz_short();
   show_current();
   return true;
 }
