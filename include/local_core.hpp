@@ -256,7 +256,8 @@ private:
   void dismiss_notif_detail_if_needed();
   void enter_call(const char* caller, std::uint8_t caller_len);
   void enter_overlay(const char* headline, const char* label,
-                     std::uint8_t label_len, std::uint8_t haptic_pattern);
+                     std::uint8_t label_len, std::uint8_t haptic_pattern,
+                     bool use_popup_timeout);
   void end_call_screen();
   void buzz_short();
 

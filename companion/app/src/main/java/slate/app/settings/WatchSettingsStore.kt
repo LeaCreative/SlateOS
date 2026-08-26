@@ -132,6 +132,9 @@ class WatchSettingsStore(context: Context) {
         heartbeatPeriodS = WatchSettings.clampHeartbeatPeriodS(
             sp.getInt(KEY_HEARTBEAT_S, WatchSettings.HEARTBEAT_DEFAULT_S),
         ),
+        popupTimeoutS = WatchSettings.clampPopupTimeoutS(
+            sp.getInt(KEY_POPUP_TIMEOUT_S, 0),
+        ),
     )
 
     private fun persist(p: WatchSettings.Payload, dirty: Boolean) {
@@ -152,6 +155,7 @@ class WatchSettingsStore(context: Context) {
             .putBoolean(KEY_CAL_POPUP, p.calendarPopup)
             .putBoolean(KEY_NOTIF_POPUP, p.notifFullscreen)
             .putInt(KEY_HEARTBEAT_S, WatchSettings.clampHeartbeatPeriodS(p.heartbeatPeriodS))
+            .putInt(KEY_POPUP_TIMEOUT_S, WatchSettings.clampPopupTimeoutS(p.popupTimeoutS))
             .putLong(KEY_HIGHEST_SEEN, highestSeenRevision)
             .putBoolean(KEY_DIRTY, dirty)
             .apply()
@@ -176,6 +180,7 @@ class WatchSettingsStore(context: Context) {
         private const val KEY_CAL_POPUP = "calendar_popup"
         private const val KEY_NOTIF_POPUP = "notif_fullscreen"
         private const val KEY_HEARTBEAT_S = "heartbeat_period_s"
+        private const val KEY_POPUP_TIMEOUT_S = "popup_timeout_s"
         private const val KEY_DIRTY = "dirty"
 
         @Volatile

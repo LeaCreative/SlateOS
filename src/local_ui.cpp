@@ -1,6 +1,7 @@
 #include "local_ui.hpp"
 
 #include "sdp_opcodes.hpp"
+#include "settings_sync.hpp"
 #include "slate_version.hpp"
 #include "wall_clock.hpp"
 
@@ -657,21 +658,32 @@ std::size_t build_call(W& w, const ViewModel& vm) {
   line[take] = '\0';
   w.text_big(120, 100, sdp::align::CENTER, 2u, 1u, line, kFont);
 
-  constexpr std::uint8_t kBtnX = 40u;
-  constexpr std::uint8_t kBtnY = 176u;
-  constexpr std::uint8_t kBtnW = 160u;
-  constexpr std::uint8_t kBtnH = 44u;
-  constexpr std::uint8_t kRad = 8u;
-  w.b(sdp::op::BEGIN_ELEM);
-  w.u16(local::kAlertOk);
-  w.b(kBtnX);
-  w.b(kBtnY);
-  w.b(kBtnW);
-  w.b(kBtnH);
-  w.b(sdp::elem_flags::EMIT_TOUCH | sdp::elem_flags::HAPTIC);
-  w.rect_round_stroke(kBtnX, kBtnY, kBtnW, kBtnH, kRad, chrome);
-  w.text_big(120, static_cast<std::uint8_t>(kBtnY + 12u), sdp::align::CENTER,
-             2u, 0u, "OK", kFont);
+  // CALL always shows OK. EVENT/ALERT show OK only when popup_timeout_s is 0
+  // (until dismissed); timed holds omit the button.
+  const bool is_phone_call =
+      st.alert_headline[0] == 'C' && st.alert_headline[1] == 'A' &&
+      st.alert_headline[2] == 'L' && st.alert_headline[3] == 'L' &&
+      st.alert_headline[4] == '\0';
+  const std::uint8_t hold =
+      settings_sync::clamp_popup_timeout_s(st.settings.popup_timeout_s);
+  const bool show_ok = is_phone_call || hold == 0u;
+  if (show_ok) {
+    constexpr std::uint8_t kBtnX = 40u;
+    constexpr std::uint8_t kBtnY = 176u;
+    constexpr std::uint8_t kBtnW = 160u;
+    constexpr std::uint8_t kBtnH = 44u;
+    constexpr std::uint8_t kRad = 8u;
+    w.b(sdp::op::BEGIN_ELEM);
+    w.u16(local::kAlertOk);
+    w.b(kBtnX);
+    w.b(kBtnY);
+    w.b(kBtnW);
+    w.b(kBtnH);
+    w.b(sdp::elem_flags::EMIT_TOUCH | sdp::elem_flags::HAPTIC);
+    w.rect_round_stroke(kBtnX, kBtnY, kBtnW, kBtnH, kRad, chrome);
+    w.text_big(120, static_cast<std::uint8_t>(kBtnY + 12u), sdp::align::CENTER,
+               2u, 0u, "OK", kFont);
+  }
 
   w.b(sdp::op::COMMIT);
   w.b(0x00u);
@@ -836,12 +848,24 @@ std::size_t build_settings(W& w, const ViewModel& vm) {
         *value = st.settings.notif_fullscreen ? "On" : "Off";
         *pal = st.settings.notif_fullscreen ? kPalOn : kPalOff;
         break;
-      default:
+      case 11u:
         *id = local::kSettingHeartbeat;
         *label = "Heartbeat";
         *value = (st.settings.heartbeat_period_s == 4u) ? "4s" : "2s";
         *pal = kPalVar;
         break;
+      default: {
+        *id = local::kSettingPopupTimeout;
+        *label = "Popup hold";
+        const std::uint8_t hold =
+            settings_sync::clamp_popup_timeout_s(st.settings.popup_timeout_s);
+        *value = (hold == 4u)    ? "4s"
+                 : (hold == 8u)  ? "8s"
+                 : (hold == 12u) ? "12s"
+                                 : "Until OK";
+        *pal = kPalVar;
+        break;
+      }
     }
   };
 

@@ -170,8 +170,9 @@ class CompositorHost(
     // for downloaded apps.
     private val launcher = LauncherApp {
         val prefs = RepoPrefs(context)
-        InstalledStore.create(context).list()
+        val visible = InstalledStore.create(context).list()
             .filter { prefs.showsInLauncher(it.id) }
+        prefs.sortByLauncherOrder(visible) { it.id }
             .map { LauncherApp.Entry(id = it.id, name = it.manifest().name) }
     }
     private val scripts = ScriptRuntimeHost(context, scope, compositor)
@@ -651,7 +652,9 @@ class CompositorHost(
                 "raiseSens=${p.raiseSensitivity} shake=${p.shakeEnabled} " +
                 "shakeSens=${p.shakeSensitivity} " +
                 "timeout=${p.wakeSeconds}s steps=${p.showSteps} diag=${p.showDiag} " +
-                "hr=${p.hrEnabled}",
+                "hr=${p.hrEnabled} haptic=${p.hapticEnabled} " +
+                "calPopup=${p.calendarPopup} notifPopup=${p.notifFullscreen} " +
+                "hb=${p.heartbeatPeriodS}s popupHold=${p.popupTimeoutS}s",
         )
         gatt.sendMessage(SdpFrame.CHAN_CONTROL, WatchSettings.encode(p))
     }

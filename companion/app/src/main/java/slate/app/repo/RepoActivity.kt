@@ -2,6 +2,7 @@ package slate.app.repo
 
 import android.os.Bundle
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,9 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,13 +32,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import slate.app.SlateActivity
@@ -49,6 +55,7 @@ import slate.repo.PermissionPolicy
 import slate.repo.RepoTrust
 import slate.script.ScriptPermission
 import slate.script.SubAppSetting
+import kotlin.math.roundToInt
 
 class RepoActivity : SlateActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,10 +86,10 @@ private data class KotlinBuiltin(
     val note: String,
 )
 
-/** Companion-built apps — not downloadable packages; shown for clarity. */
+/** Companion-built apps - not downloadable packages; shown for clarity. */
 private val KOTLIN_BUILTINS = listOf(
-    KotlinBuiltin("slate.ref.test", "Test", "Transport probe — open from Debug"),
-    KotlinBuiltin("slate.ref.notifications", "Notifications", "Kotlin list — watch shade is primary"),
+    KotlinBuiltin("slate.ref.test", "Test", "Transport probe - open from Debug"),
+    KotlinBuiltin("slate.ref.notifications", "Notifications", "Kotlin list - watch shade is primary"),
     KotlinBuiltin("slate.ui.launcher", "Launcher", "Watch face swipe right→left"),
     KotlinBuiltin("slate.ref.clock", "Clock", "Ambient reference (stack base)"),
 )
@@ -130,10 +137,22 @@ private fun RepoScreen(manager: RepoManager, prefs: RepoPrefs, context: android.
     var settingsFor by remember { mutableStateOf<BrowseItem?>(null) }
     val status by manager.status.collectAsState()
     val scope = rememberCoroutineScope()
+    var kotlinExpanded by remember { mutableStateOf(false) }
+    // Bumped when the user finishes a drag so browse/installed re-read prefs.
+    var orderEpoch by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         manager.refreshLocal()
         manager.refreshIndexes()
+    }
+
+    val orderedCatalog = remember(catalog, orderEpoch) {
+        prefs.sortByLauncherOrder(catalog) { it.entry.app.id }
+    }
+
+    fun persistOrder(next: List<BrowseItem>) {
+        prefs.setLauncherOrder(next.map { it.entry.app.id })
+        orderEpoch++
     }
 
     val current = selected
@@ -205,60 +224,183 @@ private fun RepoScreen(manager: RepoManager, prefs: RepoPrefs, context: android.
         }
 
         when (tab) {
-            Tab.Browse -> LazyColumn {
-                items(
-                    listOf("hdr-kt") + KOTLIN_BUILTINS.map { "kt-" + it.id } +
-                        listOf("hdr-js") + catalog.map { "js-" + it.entry.app.id + "/" + it.entry.repoId },
-                    key = { it },
-                ) { key ->
-                    when {
-                        key == "hdr-kt" -> Text(
-                            text = "Built-in (Kotlin)",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(vertical = 6.dp),
-                        )
-                        key == "hdr-js" -> Text(
-                            text = "Packages (JS)",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
-                        )
-                        key.startsWith("kt-") -> {
-                            val row = KOTLIN_BUILTINS.first { "kt-" + it.id == key }
-                            KotlinBuiltinRow(row)
-                            HorizontalDivider()
-                        }
-                        else -> {
-                            val item = catalog.first {
-                                "js-" + it.entry.app.id + "/" + it.entry.repoId == key
-                            }
-                            LauncherToggleRow(
-                                item, prefs, launcherHidden,
-                                onClick = { selected = item },
-                                onOpenSettings = { settingsFor = item },
-                            )
-                            HorizontalDivider()
-                        }
+            Tab.Browse -> Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { kotlinExpanded = !kotlinExpanded }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (kotlinExpanded) "▼" else "▶",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                    Text(
+                        text = "Built-in (Kotlin)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${KOTLIN_BUILTINS.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (kotlinExpanded) {
+                    for (row in KOTLIN_BUILTINS) {
+                        KotlinBuiltinRow(row)
+                        HorizontalDivider()
                     }
                 }
+                Text(
+                    text = "Packages (JS)",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+                )
+                Text(
+                    text = "Long-press ≡ and drag to reorder (watch launcher follows).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                ReorderablePackageList(
+                    items = orderedCatalog,
+                    onReorder = { persistOrder(it) },
+                    row = { item, dragMod ->
+                        LauncherToggleRow(
+                            item, prefs, launcherHidden,
+                            onClick = { selected = item },
+                            onOpenSettings = { settingsFor = item },
+                            dragHandleModifier = dragMod,
+                        )
+                        HorizontalDivider()
+                    },
+                )
             }
-            Tab.Installed -> LazyColumn {
-                items(
-                    catalog.filter { it.installed != null },
-                    key = { it.entry.app.id },
-                ) { item ->
-                    LauncherToggleRow(
-                        item, prefs, launcherHidden,
-                        onClick = { selected = item },
-                        onOpenSettings = { settingsFor = item },
-                    )
-                    HorizontalDivider()
-                }
+            Tab.Installed -> Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = "Long-press ≡ and drag to reorder (watch launcher follows).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                ReorderablePackageList(
+                    items = orderedCatalog.filter { it.installed != null },
+                    onReorder = { installedNext ->
+                        // Merge moved installed ids into the full catalog order.
+                        val installedIds = installedNext.map { it.entry.app.id }.toSet()
+                        val rest = orderedCatalog.filter { it.entry.app.id !in installedIds }
+                        persistOrder(installedNext + rest)
+                    },
+                    row = { item, dragMod ->
+                        LauncherToggleRow(
+                            item, prefs, launcherHidden,
+                            onClick = { selected = item },
+                            onOpenSettings = { settingsFor = item },
+                            dragHandleModifier = dragMod,
+                        )
+                        HorizontalDivider()
+                    },
+                )
             }
-            Tab.Sources -> SourcesPanel(prefs = prefs, manager = manager)
+            Tab.Sources -> Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                SourcesPanel(prefs = prefs, manager = manager)
+            }
         }
     }
+    }
+}
+
+/**
+ * Vertical list with long-press drag-to-reorder. Catalogs stay small, so a
+ * plain column is enough (no LazyColumn item-index math).
+ */
+@Composable
+private fun ReorderablePackageList(
+    items: List<BrowseItem>,
+    onReorder: (List<BrowseItem>) -> Unit,
+    row: @Composable (BrowseItem, Modifier) -> Unit,
+) {
+    var ordered by remember(items.map { it.entry.app.id }.joinToString("\u0000")) {
+        mutableStateOf(items)
+    }
+    LaunchedEffect(items) {
+        // Refresh payloads (version / installed) while keeping the caller's order.
+        val byId = items.associateBy { it.entry.app.id }
+        ordered = ordered.mapNotNull { byId[it.entry.app.id] }
+            .let { kept ->
+                val seen = kept.map { it.entry.app.id }.toSet()
+                kept + items.filter { it.entry.app.id !in seen }
+            }
+    }
+
+    var draggingIndex by remember { mutableIntStateOf(-1) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    // Approximate row height for swap thresholds (checkbox + two text lines).
+    val rowHeightPx = with(LocalDensity.current) { 72.dp.toPx() }
+
+    ordered.forEachIndexed { index, item ->
+        val isDragging = index == draggingIndex
+        val dragMod = Modifier
+            .pointerInput(ordered, index) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        draggingIndex = index
+                        dragOffsetY = 0f
+                    },
+                    onDragCancel = {
+                        draggingIndex = -1
+                        dragOffsetY = 0f
+                    },
+                    onDragEnd = {
+                        draggingIndex = -1
+                        dragOffsetY = 0f
+                        onReorder(ordered)
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        dragOffsetY += dragAmount.y
+                        val from = draggingIndex
+                        if (from < 0) return@detectDragGesturesAfterLongPress
+                        val shift = (dragOffsetY / rowHeightPx).roundToInt()
+                        val to = (from + shift).coerceIn(0, ordered.lastIndex)
+                        if (to != from) {
+                            ordered = ordered.toMutableList().also { list ->
+                                val moved = list.removeAt(from)
+                                list.add(to, moved)
+                            }
+                            draggingIndex = to
+                            dragOffsetY -= (to - from) * rowHeightPx
+                        }
+                    },
+                )
+            }
+        val offsetMod = if (isDragging) {
+            Modifier.offset { IntOffset(0, dragOffsetY.roundToInt()) }
+        } else {
+            Modifier
+        }
+        Column(modifier = offsetMod) {
+            row(item, dragMod)
+        }
     }
 }
 
@@ -266,7 +408,7 @@ private fun RepoScreen(manager: RepoManager, prefs: RepoPrefs, context: android.
  * A catalogue row with its launcher checkbox wired to [RepoPrefs].
  *
  * [hidden] is passed in rather than read here so ticking one box recomposes
- * every row from the same source of truth — the set is what the launcher
+ * every row from the same source of truth - the set is what the launcher
  * itself filters on, and the two must not drift apart.
  */
 /** Settings a sub-app declares, read from its installed manifest. */
@@ -286,6 +428,7 @@ private fun LauncherToggleRow(
     hidden: MutableState<Set<String>>,
     onClick: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    dragHandleModifier: Modifier = Modifier,
 ) {
     val id = item.entry.app.id
     // The gear only appears when the sub-app actually declares settings, so an
@@ -300,6 +443,7 @@ private fun LauncherToggleRow(
             hidden.value = prefs.hiddenFromLauncher()
         },
         onOpenSettings = if (hasSettings) onOpenSettings else null,
+        dragHandleModifier = dragHandleModifier,
     )
 }
 
@@ -307,72 +451,79 @@ private fun LauncherToggleRow(
 private fun CatalogRow(
     item: BrowseItem,
     onClick: () -> Unit,
-    /** Null when the app is not installed — it cannot be on the watch anyway. */
+    /** Null when the app is not installed - it cannot be on the watch anyway. */
     showsInLauncher: Boolean? = null,
     onShowsInLauncherChange: (Boolean) -> Unit = {},
-    /** Null when the sub-app declares no settings — no gear is drawn. */
+    /** Null when the sub-app declares no settings - no gear is drawn. */
     onOpenSettings: (() -> Unit)? = null,
+    dragHandleModifier: Modifier = Modifier,
 ) {
     val app = item.entry.app
-    Column(
+    val trustLabel = if (item.entry.trust == RepoTrust.Official) {
+        "Official"
+    } else {
+        "Sideload"
+    }
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (showsInLauncher != null) {
-                // Whether this sub-app appears in the watch's launcher. Outside
-                // the row's clickable area, so ticking it does not also open
-                // the detail sheet.
-                Checkbox(
-                    checked = showsInLauncher,
-                    onCheckedChange = onShowsInLauncherChange,
-                )
-            }
+        if (showsInLauncher != null) {
+            // Whether this sub-app appears in the watch's launcher. Outside
+            // the row's clickable area, so ticking it does not also open
+            // the detail sheet.
+            Checkbox(
+                checked = showsInLauncher,
+                onCheckedChange = onShowsInLauncherChange,
+            )
+        }
+        Text(
+            text = "≡",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = dragHandleModifier
+                .padding(end = 8.dp, top = 2.dp)
+                .width(24.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = app.name,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
             )
             Text(
-                text = "JS",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(end = 8.dp),
+                text = "${app.id} · v${app.version}",
+                style = MaterialTheme.typography.bodySmall,
             )
-            Text(
-                text = if (item.entry.trust == RepoTrust.Official) {
-                    "Official"
-                } else {
-                    item.entry.repoName
-                },
-                style = MaterialTheme.typography.labelMedium,
-            )
-            if (onOpenSettings != null) {
-                // Outside the row's clickable area, like the launcher checkbox,
-                // so opening settings does not also open the detail sheet.
-                TextButton(onClick = onOpenSettings) { Text("\u2699") }
+            when (val a = item.availability) {
+                is Availability.Available -> {
+                    val tag = when {
+                        item.installed == null -> "Not installed"
+                        item.updateNeedsConsent -> "Update needs permission consent"
+                        item.installed.version != app.version -> "Update available"
+                        else -> "Installed ${item.installed.version}"
+                    }
+                    Text(text = tag, style = MaterialTheme.typography.bodySmall)
+                }
+                is Availability.Unavailable -> Text(
+                    text = "Unavailable: ${a.reason}",
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
-        Text(
-            text = "${app.id} · v${app.version}",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        when (val a = item.availability) {
-            is Availability.Available -> {
-                val tag = when {
-                    item.installed == null -> "Not installed"
-                    item.updateNeedsConsent -> "Update needs permission consent"
-                    item.installed.version != app.version -> "Update available"
-                    else -> "Installed ${item.installed.version}"
-                }
-                Text(text = tag, style = MaterialTheme.typography.bodySmall)
-            }
-            is Availability.Unavailable -> Text(
-                text = "Unavailable: ${a.reason}",
-                color = MaterialTheme.colorScheme.error,
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = "JS $trustLabel",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
             )
+            if (onOpenSettings != null) {
+                // Below the trust label (not beside it). Outside the row's
+                // clickable area so opening settings does not open detail.
+                TextButton(onClick = onOpenSettings) { Text("\u2699") }
+            }
         }
     }
 }
@@ -422,7 +573,7 @@ private fun DetailScreen(
         if (item.entry.trust == RepoTrust.ThirdParty) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Third-party provenance — same bindings as official packages " +
+                text = "Third-party provenance - same bindings as official packages " +
                     "for every permission this app declares.",
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -453,7 +604,7 @@ private fun DetailScreen(
         }
         if (item.updateNeedsConsent) {
             Text(
-                text = "This update adds permissions — auto-update is blocked until you confirm.",
+                text = "This update adds permissions - auto-update is blocked until you confirm.",
                 color = MaterialTheme.colorScheme.error,
             )
         }

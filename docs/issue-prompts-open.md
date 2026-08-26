@@ -9,6 +9,14 @@
 
 ## Current state (26 Aug 2026)
 
+### Popup hold Until OK / 4/8/12 s (`0.8.2-p103` / m31)
+
+EVENT/ALERT overlays default to stay until OK (display stays awake). Companion
+**Popup dismiss** and watch **Popup hold** can switch to 4 / 8 / 12 s
+auto-dismiss (OK button hidden). SETTINGS_SYNC **v8**; persist magic **SLT3**.
+Also fixes wake-before-paint ordering for ALERT from sleep. **SDP OTA m31**
+required (phone v8 alone will not apply on m30).
+
 ### Heartbeat period setting (`0.8.2-p101` / m30)
 
 SETTINGS_SYNC v7 adds `heartbeat_period_s` (2 or 4). Phone send interval follows

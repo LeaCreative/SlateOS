@@ -15,13 +15,13 @@
 namespace slate {
 namespace settings_sync {
 
-constexpr std::uint8_t kWireVersion = 7u;
+constexpr std::uint8_t kWireVersion = 8u;
 /**
  * op + version + u32 revision + tilt + wake + steps + diag + hr + 3×u16 RGB565
  * + raise_sens + shake_enabled + shake_sens + haptic_enabled
- * + calendar_popup + notif_fullscreen + heartbeat_period_s.
+ * + calendar_popup + notif_fullscreen + heartbeat_period_s + popup_timeout_s.
  */
-constexpr std::size_t kPayloadBytes = 24u;
+constexpr std::size_t kPayloadBytes = 25u;
 
 constexpr std::uint8_t kHeartbeatPeriodDefaultS = 2u;
 constexpr std::uint8_t kHeartbeatPeriodQuietS = 4u;
@@ -30,6 +30,18 @@ constexpr std::uint8_t kHeartbeatPeriodQuietS = 4u;
 inline std::uint8_t clamp_heartbeat_period_s(std::uint8_t v) {
   return (v == kHeartbeatPeriodQuietS) ? kHeartbeatPeriodQuietS
                                        : kHeartbeatPeriodDefaultS;
+}
+
+/** EVENT/ALERT hold: 0 (until OK), 4, 8, or 12 seconds. */
+inline std::uint8_t clamp_popup_timeout_s(std::uint8_t v) {
+  switch (v) {
+    case 4u:
+    case 8u:
+    case 12u:
+      return v;
+    default:
+      return 0u;
+  }
 }
 
 /**
@@ -58,6 +70,8 @@ struct Payload {
   std::uint8_t notif_fullscreen = 0u;
   /** Phone HEARTBEAT interval: 2 or 4 seconds. */
   std::uint8_t heartbeat_period_s = kHeartbeatPeriodDefaultS;
+  /** EVENT/ALERT dismiss: 0 = until OK, else 4/8/12. */
+  std::uint8_t popup_timeout_s = 0u;
   std::uint16_t ui_chrome = 0xFFFFu;
   std::uint16_t face_bright = 0xFFFFu;
   std::uint16_t face_dim = 0x8410u;

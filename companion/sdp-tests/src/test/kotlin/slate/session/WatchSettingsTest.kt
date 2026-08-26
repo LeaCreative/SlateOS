@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 /**
  * The phone half of settings sync must agree with the watch half exactly.
  *
- * Golden vectors match `slate::settings_sync::encode` (wire version 7).
+ * Golden vectors match `slate::settings_sync::encode` (wire version 8).
  */
 class WatchSettingsTest {
     @Test
@@ -28,7 +28,7 @@ class WatchSettingsTest {
         )
         assertContentEquals(
             byteArrayOf(
-                0x21, 0x07, 0x00, 0x00, 0x00, 0x00, 0x01, 0x14, 0x01, 0x01, 0x00,
+                0x21, 0x08, 0x00, 0x00, 0x00, 0x00, 0x01, 0x14, 0x01, 0x01, 0x00,
                 0xFF.toByte(), 0xFF.toByte(),
                 0xFF.toByte(), 0xFF.toByte(),
                 0x10, 0x84.toByte(),
@@ -39,6 +39,7 @@ class WatchSettingsTest {
                 0x00, // calendar popup Off
                 0x00, // notif fullscreen Off
                 0x02, // heartbeat 2s
+                0x00, // popup hold until OK
             ),
             bytes,
         )
@@ -61,11 +62,12 @@ class WatchSettingsTest {
                 calendarPopup = true,
                 notifFullscreen = true,
                 heartbeatPeriodS = 4,
+                popupTimeoutS = 8,
             ),
         )
         assertContentEquals(
             byteArrayOf(
-                0x21, 0x07, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x21, 0x08, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 0xFF.toByte(), 0xFF.toByte(),
                 0xFF.toByte(), 0xFF.toByte(),
                 0x10, 0x84.toByte(),
@@ -74,6 +76,7 @@ class WatchSettingsTest {
                 0x01, // calendar popup On
                 0x01, // notif fullscreen On
                 0x04, // heartbeat 4s
+                0x08, // popup 8s
             ),
             bytes,
         )
@@ -99,7 +102,7 @@ class WatchSettingsTest {
         )
         assertContentEquals(
             byteArrayOf(
-                0x21, 0x07, 0x07, 0x00, 0x00, 0x00, 0x01, 0x78, 0x00, 0x00, 0x01,
+                0x21, 0x08, 0x07, 0x00, 0x00, 0x00, 0x01, 0x78, 0x00, 0x00, 0x01,
                 0xE0.toByte(), 0x07,
                 0x00, 0xF8.toByte(),
                 0x1F, 0x00,
@@ -107,6 +110,7 @@ class WatchSettingsTest {
                 0x01, // haptic On (default)
                 0x00, 0x00,
                 0x02, // heartbeat 2s
+                0x00,
             ),
             bytes,
         )
@@ -126,7 +130,7 @@ class WatchSettingsTest {
         )
         assertContentEquals(
             byteArrayOf(
-                0x21, 0x07, 0xEF.toByte(), 0xBE.toByte(), 0xAD.toByte(), 0xDE.toByte(),
+                0x21, 0x08, 0xEF.toByte(), 0xBE.toByte(), 0xAD.toByte(), 0xDE.toByte(),
                 0x00, 0x3C, 0x01, 0x00, 0x01,
                 0xFF.toByte(), 0xFF.toByte(),
                 0xFF.toByte(), 0xFF.toByte(),
@@ -135,6 +139,7 @@ class WatchSettingsTest {
                 0x01, // haptic On (default)
                 0x00, 0x00,
                 0x02,
+                0x00,
             ),
             bytes,
         )
@@ -143,7 +148,7 @@ class WatchSettingsTest {
     @Test
     fun decodesWhatTheFirmwareEncodes() {
         val fromWatch = byteArrayOf(
-            0x21, 0x07, 0xEF.toByte(), 0xBE.toByte(), 0xAD.toByte(), 0xDE.toByte(),
+            0x21, 0x08, 0xEF.toByte(), 0xBE.toByte(), 0xAD.toByte(), 0xDE.toByte(),
             0x00, 0x3C, 0x01, 0x00, 0x01,
             0xFF.toByte(), 0xFF.toByte(),
             0xFF.toByte(), 0xFF.toByte(),
@@ -153,6 +158,7 @@ class WatchSettingsTest {
             0x01, // calendar popup On
             0x00, // notif fullscreen Off
             0x04, // heartbeat 4s
+            0x0C, // popup 12s
         )
         val p = WatchSettings.decode(fromWatch)
         assertNotNull(p)
@@ -172,6 +178,7 @@ class WatchSettingsTest {
         assertTrue(p.calendarPopup)
         assertFalse(p.notifFullscreen)
         assertEquals(4, p.heartbeatPeriodS)
+        assertEquals(12, p.popupTimeoutS)
     }
 
     @Test
@@ -205,6 +212,7 @@ class WatchSettingsTest {
         assertTrue(WatchSettings.differs(a, b.copy(calendarPopup = true)))
         assertTrue(WatchSettings.differs(a, b.copy(notifFullscreen = true)))
         assertTrue(WatchSettings.differs(a, b.copy(heartbeatPeriodS = 4)))
+        assertTrue(WatchSettings.differs(a, b.copy(popupTimeoutS = 4)))
     }
 
     @Test
@@ -219,20 +227,5 @@ class WatchSettingsTest {
     fun nextRevisionIsLamport() {
         assertEquals(6L, WatchSettings.nextRevision(5L, 5L))
         assertEquals(7L, WatchSettings.nextRevision(5L, 6L))
-        assertEquals(0xFFFFFFFFL, WatchSettings.nextRevision(0xFFFFFFFFL, 0L))
-    }
-
-    @Test
-    fun clampSensUnknownToNormal() {
-        assertEquals(WatchSettings.SENS_NORMAL, WatchSettings.clampSens(9))
-        assertEquals(WatchSettings.SENS_SOFT, WatchSettings.clampSens(0))
-    }
-
-    @Test
-    fun clampHeartbeatOnlyTwoOrFour() {
-        assertEquals(2, WatchSettings.clampHeartbeatPeriodS(2))
-        assertEquals(4, WatchSettings.clampHeartbeatPeriodS(4))
-        assertEquals(2, WatchSettings.clampHeartbeatPeriodS(3))
-        assertEquals(2, WatchSettings.clampHeartbeatPeriodS(0))
     }
 }

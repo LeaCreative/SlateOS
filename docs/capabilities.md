@@ -15,8 +15,8 @@
 | Piece | Identity |
 |---|---|
 | Accuracy after ACC_CONF `0x28` | **Acceptable** (operator, 10 Aug) |
-| Last packaged DFU | `build/dfu/slate-dfu.zip` — SHA-256 prefix **`681496E9325C`** (`0.1.0-m28`, MCUBoot 0.1.28, 161572 B). OTA needed. |
-| Companion APK | **`0.8.2-p99`** (versionCode **100**) — calendar/notif popups + SETTINGS_SYNC v6. |
+| Last packaged DFU | `build/dfu/slate-dfu.zip` - SHA-256 prefix **`BFD9146EFEF7`** (`0.1.0-m31`, MCUBoot 0.1.31). OTA needed. |
+| Companion APK | **`0.8.2-p103`** (versionCode **104**) - popup hold Until OK / 4/8/12 s + SETTINGS_SYNC v8. |
 | Host tests | Run with `-E ble_link` (`ble_link` still fails on purpose until investigated) |
 | Link RAM slack | **~3016 B** (`__StackLimit` − `__heap_end__`); static RAM ~89% after I-19 ScreenBlock reclaim |
 
@@ -34,10 +34,10 @@
 
 ### Local resilient core
 - **Face:** time, date, optional steps, battery, link cue, trial amber bar, version/diag overlay (all of Face diag, including the version line, hide together).
-- **Settings** (swipe face **left→right**): raise-to-wake + Soft/Normal/Hard sensitivity, shake-to-wake (default Off) + sensitivity, display timeout (incl. never), show steps, face diag, HR, Vibrations, **Cal popup**, **Notif popup**, **Heartbeat** (2 s / 4 s). Bidirectional `SETTINGS_SYNC` v7 (0x21) with phone; persisted (`SLT2`).
+- **Settings** (swipe face **left→right**): raise-to-wake + Soft/Normal/Hard sensitivity, shake-to-wake (default Off) + sensitivity, display timeout (incl. never), show steps, face diag, HR, Vibrations, **Cal popup**, **Notif popup**, **Heartbeat** (2 s / 4 s), **Popup hold** (Until OK / 4 / 8 / 12 s). Bidirectional `SETTINGS_SYNC` v8 (0x21) with phone; persisted (`SLT3`).
 - **Swipe policy:** settings **right→left** → face (not launcher); launcher **left→right** → close (not settings); face **right→left** → launcher when linked.
-- **Notifs shade** (swipe down from face): SYSTEM ch4 stubs (notification titles); body on demand via INPUT `NOTIF_REQ` + SYSTEM `BODY`. Amber status glyph while stubs remain. Live stubs wake + DOUBLE haptic; **reconnect bulk sync and NLS resync use FLAG_SILENT** (no wake/haptic — needs matching firmware). Companion also skips unchanged NLS re-ingests and debounces NLS reconnect storms (`0.8.2-p65`). Optional full-screen **ALERT** when **Notif popup** is On.
-- **Calendar EVENT** overlay when **Cal popup** is On (phone AlarmManager → `EVENT_ALERT`); OK dismisses; SHORT haptic.
+- **Notifs shade** (swipe down from face): SYSTEM ch4 stubs (notification titles); body on demand via INPUT `NOTIF_REQ` + SYSTEM `BODY`. Amber status glyph while stubs remain. Live stubs wake + DOUBLE haptic; **reconnect bulk sync and NLS resync use FLAG_SILENT** (no wake/haptic - needs matching firmware). Companion also skips unchanged NLS re-ingests and debounces NLS reconnect storms (`0.8.2-p65`). Optional full-screen **ALERT** when **Notif popup** is On (default hold until OK; optional 4/8/12 s auto-dismiss without OK button).
+- **Calendar EVENT** overlay when **Cal popup** is On (phone AlarmManager → `EVENT_ALERT`); same Popup hold setting as notification ALERTs.
 - Display sleep (default **20 s**, configurable); wake on button, double-tap, **raise-to-wake**, optional **shake-to-wake**, charger edge, alerts.
 - Offline launcher swipe → “not connected”.
 - Haptics via FreeRTOS timer motor driver.
@@ -77,7 +77,7 @@
 - **Watch launcher** (`LauncherApp`): swipe face→launcher, tap to focus, swipe back to close. Needs session **Ready** (HELLO), not merely GATT up; deferred swipes flush on Ready (`0.8.2-p85` CCCD bounce if HELLO is missing).
 - **Bundled demos** (seeded): `timer`, `navigation` (OsmAnd AIDL + dest remaining + destination reached), `camera`, `vibrate`, `location`, `map`, `news`, `media`, `weather`, `httpdemo`.
 - **Sideload-only examples:** `image`, `image-vector` (zip).
-- Repo UI + third-party sources; official hosted index still **placeholder**.
+- Repo UI + third-party sources; official hosted index still **placeholder**. Drag-reorder JS packages (≡ handle); order is persisted and applied to the watch launcher. Built-in (Kotlin) section collapsed by default.
 - **Open with / Share zip** (`SideloadActivity`, label “Open with Slate”):
   - Sub-app shape → install as third-party sideload.
   - DFU shape (`manifest.application` or `slate-mcuboot-image.bin`) → **SDP OTA** screen with URI pre-selected (Start still manual).

@@ -223,7 +223,7 @@ constexpr std::uint8_t TIME_SYNC      = 0x20u;  // phone → watch
  *   [ui_chrome:u16 LE][face_bright:u16 LE][face_dim:u16 LE]
  *   [raise_sensitivity][shake_enabled][shake_sensitivity]
  *   [haptic_enabled][calendar_popup][notif_fullscreen][heartbeat_period_s]
- *                                                          = 24 bytes (v7)
+ *   [popup_timeout_s]                                      = 25 bytes (v8)
  *
  * `revision` is a Lamport counter, not a plain sequence: a side that applies a
  * remote update adopts its revision, and a local edit sets

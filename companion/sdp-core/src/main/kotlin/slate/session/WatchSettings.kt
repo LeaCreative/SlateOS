@@ -10,16 +10,16 @@ import slate.generated.SdpWire
  * their own point of view, which is what stops them overwriting each other
  * forever when the user has edited on both sides.
  *
- * Wire v7: [op][version][revision:u32 LE][tiltEnabled][wakeSeconds]
+ * Wire v8: [op][version][revision:u32 LE][tiltEnabled][wakeSeconds]
  *          [showSteps][showDiag][hrEnabled]
  *          [uiChrome:u16 LE][faceBright:u16 LE][faceDim:u16 LE]
  *          [raiseSensitivity][shakeEnabled][shakeSensitivity][hapticEnabled]
- *          [calendarPopup][notifFullscreen][heartbeatPeriodS]
+ *          [calendarPopup][notifFullscreen][heartbeatPeriodS][popupTimeoutS]
  */
 object WatchSettings {
     const val OP: Int = SdpWire.ControlOp.SETTINGS_SYNC
-    const val WIRE_VERSION: Int = 7
-    const val PAYLOAD_BYTES: Int = 24
+    const val WIRE_VERSION: Int = 8
+    const val PAYLOAD_BYTES: Int = 25
 
     const val DEFAULT_UI_CHROME: Int = 0xFFFF
     const val DEFAULT_FACE_BRIGHT: Int = 0xFFFF
@@ -40,6 +40,9 @@ object WatchSettings {
 
     val HEARTBEAT_PERIOD_CHOICES: List<Int> = listOf(HEARTBEAT_DEFAULT_S, HEARTBEAT_QUIET_S)
 
+    /** EVENT/ALERT hold: 0 = until OK, else auto-dismiss seconds. */
+    val POPUP_TIMEOUT_CHOICES: List<Int> = listOf(0, 4, 8, 12)
+
     fun sensitivityLabel(v: Int): String = when (clampSens(v)) {
         SENS_SOFT -> "Soft"
         SENS_HARD -> "Hard"
@@ -53,6 +56,18 @@ object WatchSettings {
 
     fun heartbeatPeriodLabel(v: Int): String =
         "${clampHeartbeatPeriodS(v)} s"
+
+    fun clampPopupTimeoutS(v: Int): Int = when (v) {
+        4, 8, 12 -> v
+        else -> 0
+    }
+
+    fun popupTimeoutLabel(v: Int): String = when (clampPopupTimeoutS(v)) {
+        4 -> "4 s"
+        8 -> "8 s"
+        12 -> "12 s"
+        else -> "Until OK"
+    }
 
     data class Payload(
         val revision: Long = 0L,
@@ -81,6 +96,8 @@ object WatchSettings {
         val notifFullscreen: Boolean = false,
         /** Phone HEARTBEAT send period (2 or 4 seconds). */
         val heartbeatPeriodS: Int = HEARTBEAT_DEFAULT_S,
+        /** EVENT/ALERT dismiss: 0 = until OK, else 4/8/12 s (no OK button). */
+        val popupTimeoutS: Int = 0,
     )
 
     fun encode(p: Payload): ByteArray {
@@ -106,6 +123,7 @@ object WatchSettings {
         out[21] = if (p.calendarPopup) 1 else 0
         out[22] = if (p.notifFullscreen) 1 else 0
         out[23] = clampHeartbeatPeriodS(p.heartbeatPeriodS).toByte()
+        out[24] = clampPopupTimeoutS(p.popupTimeoutS).toByte()
         return out
     }
 
@@ -135,6 +153,7 @@ object WatchSettings {
             calendarPopup = (msg[21].toInt() and 0xFF) != 0,
             notifFullscreen = (msg[22].toInt() and 0xFF) != 0,
             heartbeatPeriodS = clampHeartbeatPeriodS(msg[23].toInt() and 0xFF),
+            popupTimeoutS = clampPopupTimeoutS(msg[24].toInt() and 0xFF),
         )
     }
 
@@ -153,7 +172,8 @@ object WatchSettings {
             a.hapticEnabled != b.hapticEnabled ||
             a.calendarPopup != b.calendarPopup ||
             a.notifFullscreen != b.notifFullscreen ||
-            a.heartbeatPeriodS != b.heartbeatPeriodS
+            a.heartbeatPeriodS != b.heartbeatPeriodS ||
+            a.popupTimeoutS != b.popupTimeoutS
 
     fun shouldApply(
         current: Payload,

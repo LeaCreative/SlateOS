@@ -63,6 +63,11 @@ struct Settings {
    */
   std::uint8_t heartbeat_period_s = 2u;
   /**
+   * EVENT / ALERT popup dismiss: 0 = stay until OK, else 4 / 8 / 12 seconds
+   * (no OK button). CALL overlays keep their own 10 s + OK behaviour.
+   */
+  std::uint8_t popup_timeout_s = 0u;
+  /**
    * Theme colours (RGB565). Synced via SETTINGS_SYNC.
    * ui_chrome: non-face button outlines + button/label text.
    * face_bright: time + battery fill.
@@ -116,10 +121,11 @@ constexpr std::uint16_t kSettingHaptic = 9u;
 constexpr std::uint16_t kSettingCalendarPopup = 10u;
 constexpr std::uint16_t kSettingNotifPopup = 11u;
 constexpr std::uint16_t kSettingHeartbeat = 12u;
+constexpr std::uint16_t kSettingPopupTimeout = 13u;
 
 /** Same page size as the notification shade / launcher. */
 constexpr std::uint8_t kSettingsPageRows = 4u;
-constexpr std::uint8_t kSettingsRowCount = 12u;
+constexpr std::uint8_t kSettingsRowCount = 13u;
 
 /** OK button on CALL / EVENT / ALERT overlay. */
 constexpr std::uint16_t kAlertOk = 80u;
@@ -140,7 +146,8 @@ constexpr std::uint8_t kNotifPageRows = 4u;
 
 // Bumped 26 Aug 2026 ('SLTZ' -> 'SLT1'): calendar_popup + notif_fullscreen.
 // Bumped 26 Aug 2026 ('SLT1' -> 'SLT2'): heartbeat_period_s (2/4).
-constexpr std::uint32_t kSettingsMagic = 0x534C5432u;  // 'SLT2'
+// Bumped 26 Aug 2026 ('SLT2' -> 'SLT3'): popup_timeout_s (0/4/8/12).
+constexpr std::uint32_t kSettingsMagic = 0x534C5433u;  // 'SLT3'
 
 struct State {
   Screen screen = Screen::Face;

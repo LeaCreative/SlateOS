@@ -111,6 +111,45 @@ class RepoPrefs(context: Context) {
         prefs.getStringSet("launcher_hidden", emptySet()) ?: emptySet()
 
     /**
+     * Display order for JS sub-apps (repository list and watch launcher).
+     *
+     * Stored as an ordered JSON array of app ids. Ids missing from the list
+     * (newly installed) are appended after the saved order. Empty means
+     * "no preference yet — keep whatever order the caller already has".
+     */
+    fun launcherOrder(): List<String> {
+        val raw = prefs.getString("launcher_order", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) add(arr.getString(i))
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun setLauncherOrder(ids: List<String>) {
+        val arr = JSONArray()
+        for (id in ids) arr.put(id)
+        prefs.edit().putString("launcher_order", arr.toString()).apply()
+    }
+
+    /** Reorder [items] by [launcherOrder], appending unknowns at the end. */
+    fun <T> sortByLauncherOrder(items: List<T>, idOf: (T) -> String): List<T> {
+        val order = launcherOrder()
+        if (order.isEmpty() || items.isEmpty()) return items
+        val remaining = items.associateByTo(linkedMapOf(), idOf)
+        val out = ArrayList<T>(items.size)
+        for (id in order) {
+            val hit = remaining.remove(id) ?: continue
+            out += hit
+        }
+        out.addAll(remaining.values)
+        return out
+    }
+
+    /**
      * Current value of a declared sub-app setting, or null if never set.
      *
      * Kept per app id and key so uninstalling and reinstalling keeps the user's

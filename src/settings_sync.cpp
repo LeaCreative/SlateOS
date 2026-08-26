@@ -40,6 +40,7 @@ std::size_t encode(const Payload& p, std::uint8_t* out, std::size_t cap) {
   out[21] = p.calendar_popup ? 1u : 0u;
   out[22] = p.notif_fullscreen ? 1u : 0u;
   out[23] = clamp_heartbeat_period_s(p.heartbeat_period_s);
+  out[24] = clamp_popup_timeout_s(p.popup_timeout_s);
   return kPayloadBytes;
 }
 
@@ -78,6 +79,7 @@ bool decode(const std::uint8_t* msg, std::size_t len, Payload* out) {
   out->calendar_popup = msg[21] ? 1u : 0u;
   out->notif_fullscreen = msg[22] ? 1u : 0u;
   out->heartbeat_period_s = clamp_heartbeat_period_s(msg[23]);
+  out->popup_timeout_s = clamp_popup_timeout_s(msg[24]);
   return true;
 }
 
@@ -93,7 +95,8 @@ bool differs(const Payload& a, const Payload& b) {
          a.haptic_enabled != b.haptic_enabled ||
          a.calendar_popup != b.calendar_popup ||
          a.notif_fullscreen != b.notif_fullscreen ||
-         a.heartbeat_period_s != b.heartbeat_period_s;
+         a.heartbeat_period_s != b.heartbeat_period_s ||
+         a.popup_timeout_s != b.popup_timeout_s;
 }
 
 bool should_apply(const Payload& current, const Payload& incoming,
@@ -145,6 +148,7 @@ void apply_to(const Payload& p, local::Settings* s) {
   s->calendar_popup = p.calendar_popup ? 1u : 0u;
   s->notif_fullscreen = p.notif_fullscreen ? 1u : 0u;
   s->heartbeat_period_s = clamp_heartbeat_period_s(p.heartbeat_period_s);
+  s->popup_timeout_s = clamp_popup_timeout_s(p.popup_timeout_s);
 }
 
 Payload from(const local::Settings& s, std::uint32_t revision) {
@@ -165,6 +169,7 @@ Payload from(const local::Settings& s, std::uint32_t revision) {
   p.calendar_popup = s.calendar_popup ? 1u : 0u;
   p.notif_fullscreen = s.notif_fullscreen ? 1u : 0u;
   p.heartbeat_period_s = clamp_heartbeat_period_s(s.heartbeat_period_s);
+  p.popup_timeout_s = clamp_popup_timeout_s(s.popup_timeout_s);
   return p;
 }
 

@@ -62,6 +62,7 @@ void test_round_trip() {
   expect("notif_fullscreen survives", out.notif_fullscreen == in.notif_fullscreen);
   expect("heartbeat_period survives",
          out.heartbeat_period_s == in.heartbeat_period_s);
+  expect("popup_timeout survives", out.popup_timeout_s == in.popup_timeout_s);
   expect("ui_chrome survives", out.ui_chrome == in.ui_chrome);
   expect("face_bright survives", out.face_bright == in.face_bright);
   expect("face_dim survives", out.face_dim == in.face_dim);
@@ -179,6 +180,7 @@ void test_from_settings_round_trips() {
   s.calendar_popup = 1u;
   s.notif_fullscreen = 1u;
   s.heartbeat_period_s = 4u;
+  s.popup_timeout_s = 8u;
   const Payload p = ss::from(s, 12u);
   expect("from() captures the synced fields",
          p.revision == 12u && p.tilt_enabled == 0u && p.wake_seconds == 35u &&
@@ -188,7 +190,7 @@ void test_from_settings_round_trips() {
              p.raise_sensitivity == 2u && p.shake_enabled == 1u &&
              p.shake_sensitivity == 0u && p.haptic_enabled == 0u &&
              p.calendar_popup == 1u && p.notif_fullscreen == 1u &&
-             p.heartbeat_period_s == 4u);
+             p.heartbeat_period_s == 4u && p.popup_timeout_s == 8u);
 }
 
 void test_round_trip_includes_wake_sens() {
@@ -200,12 +202,13 @@ void test_round_trip_includes_wake_sens() {
   in.calendar_popup = 1u;
   in.notif_fullscreen = 0u;
   in.heartbeat_period_s = 4u;
+  in.popup_timeout_s = 12u;
   std::uint8_t buf[32] = {};
   const std::size_t n = ss::encode(in, buf, sizeof(buf));
-  expect("v7 length", n == 24u);
-  expect("wire version 7", buf[1] == 7u);
+  expect("v8 length", n == 25u);
+  expect("wire version 8", buf[1] == 8u);
   Payload out;
-  expect("decodes v7", ss::decode(buf, n, &out));
+  expect("decodes v8", ss::decode(buf, n, &out));
   expect("raise sens", out.raise_sensitivity == 0u);
   expect("shake on", out.shake_enabled == 1u);
   expect("shake sens", out.shake_sensitivity == 2u);
@@ -213,6 +216,7 @@ void test_round_trip_includes_wake_sens() {
   expect("calendar popup", out.calendar_popup == 1u);
   expect("notif fullscreen off", out.notif_fullscreen == 0u);
   expect("heartbeat 4s", out.heartbeat_period_s == 4u);
+  expect("popup 12s", out.popup_timeout_s == 12u);
 }
 
 }  // namespace

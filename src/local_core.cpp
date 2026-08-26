@@ -197,7 +197,8 @@ void Core::on_system_message(const std::uint8_t* msg, std::size_t len) {
       if (!notif::parse_call_alert(msg, len, caller, notif::kCallerCap, &clen)) {
         return;
       }
-      enter_overlay("CALL", caller, clen, sdp::haptic_pattern::TRIPLE_LONG);
+      enter_overlay("CALL", caller, clen, sdp::haptic_pattern::TRIPLE_LONG,
+                    /*use_popup_timeout=*/false);
       return;
     }
     case notif::Ingest::EventAlert: {
@@ -210,7 +211,8 @@ void Core::on_system_message(const std::uint8_t* msg, std::size_t len) {
                                     notif::kCallerCap, &llen)) {
         return;
       }
-      enter_overlay("EVENT", label, llen, sdp::haptic_pattern::SHORT);
+      enter_overlay("EVENT", label, llen, sdp::haptic_pattern::SHORT,
+                    /*use_popup_timeout=*/true);
       return;
     }
     case notif::Ingest::CallEnd:
@@ -232,7 +234,6 @@ void Core::on_system_message(const std::uint8_t* msg, std::size_t len) {
           last_stub_haptic_ms_ = now == 0u ? 1u : now;
         }
       }
-      wake_display(5u);
       if (popup) {
         // Prefer the stub just ingested (new rows append at the end).
         const notif::Entry* newest = nullptr;
@@ -247,9 +248,13 @@ void Core::on_system_message(const std::uint8_t* msg, std::size_t len) {
           tlen = newest->title_len;
         }
         // Single ALERT overlay — never open the multi-row shade as the popup.
-        enter_overlay("ALERT", title, tlen, sdp::haptic_pattern::TRIPLE_LONG);
+        // enter_overlay wakes + paints; do not wake first (would queue a Face
+        // paint while asleep).
+        enter_overlay("ALERT", title, tlen, sdp::haptic_pattern::TRIPLE_LONG,
+                      /*use_popup_timeout=*/true);
         return;
       }
+      wake_display(5u);
       if (local_state().screen == local::Screen::Notifs ||
           local_state().screen == local::Screen::Face) {
         show_current();
@@ -304,14 +309,16 @@ void Core::buzz_short() {
 }
 
 void Core::enter_call(const char* caller, std::uint8_t caller_len) {
-  enter_overlay("CALL", caller, caller_len, sdp::haptic_pattern::TRIPLE_LONG);
+  enter_overlay("CALL", caller, caller_len, sdp::haptic_pattern::TRIPLE_LONG,
+                /*use_popup_timeout=*/false);
 }
 
 void Core::enter_overlay(const char* headline, const char* label,
-                         std::uint8_t label_len, std::uint8_t haptic_pattern) {
-  wake_display(5u);
-  // Overlays must paint even when a phone sub-app held the panel — otherwise
-  // show_current() no-ops and the wearer keeps seeing a jumbled remote list.
+                         std::uint8_t label_len, std::uint8_t haptic_pattern,
+                         bool use_popup_timeout) {
+  // Reclaim the panel and set Call screen BEFORE wake_display: a sleep wake
+  // sets paint_pending_, and that deferred paint must draw the overlay, not
+  // the previous Face/remote screen.
   set_local_owns_screen(true);
   if (headline != nullptr) {
     std::size_t i = 0u;
@@ -334,7 +341,20 @@ void Core::enter_overlay(const char* headline, const char* label,
     local_state().alert_label[0] = '\0';
   }
   local_state().screen = local::Screen::Call;
-  call_until_ms_ = last_tick_ms_ + 10000u;
+  wake_display(5u);
+  if (use_popup_timeout) {
+    const std::uint8_t hold =
+        settings_sync::clamp_popup_timeout_s(local_state().settings.popup_timeout_s);
+    if (hold == 0u) {
+      // Stay until OK — do not auto-dismiss.
+      call_until_ms_ = 0u;
+    } else {
+      call_until_ms_ = last_tick_ms_ + static_cast<std::uint32_t>(hold) * 1000u;
+    }
+  } else {
+    // Incoming-call screen: 10 s + OK (unchanged).
+    call_until_ms_ = last_tick_ms_ + 10000u;
+  }
   if (hooks_.haptic != nullptr) {
     hooks_.haptic(haptic_pattern, hooks_.ctx);
   }
@@ -776,7 +796,7 @@ void Core::tick(std::uint32_t now_ms) {
   }
   poll_alarms();
 
-  // Incoming-call screen auto-dismiss after 10 s.
+  // Incoming-call / EVENT / ALERT auto-dismiss when call_until_ms_ is set.
   if (local_state().screen == local::Screen::Call && call_until_ms_ != 0u &&
       static_cast<std::int32_t>(now_ms - call_until_ms_) >= 0) {
     end_call_screen();
@@ -786,8 +806,10 @@ void Core::tick(std::uint32_t now_ms) {
   // Deliberately NOT gated on updating_: an OTA drives the panel through
   // show_ota_progress() and calls wake_display() with every step, which keeps
   // the timeout pushed forward for as long as the transfer is alive.
+  // Hold the display while an overlay is up (until OK or timed dismiss).
   const std::uint32_t timeout = sleep_timeout_ms();
   if (power_ == Power::Running && timeout != 0u &&
+      local_state().screen != local::Screen::Call &&
       static_cast<std::uint32_t>(now_ms - last_activity_ms_) >= timeout) {
     enter_sleep();
   }
@@ -1000,6 +1022,17 @@ bool Core::on_tap_elem(std::uint16_t elem_id) {
       local_state().settings.heartbeat_period_s =
           (local_state().settings.heartbeat_period_s == 4u) ? 2u : 4u;
       break;
+    case local::kSettingPopupTimeout: {
+      // Cycle Until OK → 4 → 8 → 12 → Until OK.
+      const std::uint8_t cur = settings_sync::clamp_popup_timeout_s(
+          local_state().settings.popup_timeout_s);
+      local_state().settings.popup_timeout_s =
+          (cur == 0u)    ? 4u
+          : (cur == 4u)  ? 8u
+          : (cur == 8u)  ? 12u
+                         : 0u;
+      break;
+    }
     default:
       changed = false;
       break;
