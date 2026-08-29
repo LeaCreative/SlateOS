@@ -24,6 +24,7 @@
 #include "persist.hpp"
 #include "persist_nvmc.hpp"
 #include "power.hpp"
+#include "ambient_power_policy.hpp"
 #include "renderer.hpp"
 #include "rtc_hw.hpp"
 #include "rtt.hpp"
@@ -282,6 +283,10 @@ static bool send_input_msg(const std::uint8_t* msg, std::size_t len, void* ctx) 
 // DOUBLE — while that same task drains the SDP inbox.
 static void do_haptic(std::uint8_t pattern, void*) {
   slate::motor::play(pattern);
+}
+
+static void on_local_owns_changed(bool owns, void*) {
+  g_local_owns_screen = owns;
 }
 
 // Worst local render since boot, in ms — the display list is re-parsed once
@@ -672,21 +677,22 @@ static void app_loop() {
         }
       }
     }
-    // One coalesced repaint for whatever the transition changed, outside the
-    // GAP callback and after the state settles.
+    // One coalesced repaint after drain (N-15): SYSTEM UPSERTs and TIME_SYNC
+    // only mark_paint_pending while the inbox loop runs; one push follows.
     // Never repaint the local face over a screen the phone owns. The diag
     // overlay alone repainted every 2 s regardless, so a remote screen was
     // wiped within two seconds of arriving — it rendered correctly and was
     // then clobbered, which read as "nothing happened" (N-29).
-    if (g_core.take_paint_pending() && g_local_owns_screen) {
-      g_core.show_current();
-    }
-    note_phase(7u, t_phase);
-
     t_phase = board::micros();
     while (g_link.drain_app_messages()) {
     }
     note_phase(1u, t_phase);
+
+    t_phase = board::micros();
+    if (g_core.take_paint_pending() && g_local_owns_screen) {
+      g_core.show_current();
+    }
+    note_phase(7u, t_phase);
     if (!smoke_logged && freertos_smoke::finished()) {
       smoke_logged = true;
       if (freertos_smoke::result() == freertos_smoke::Result::Pass) {
@@ -828,6 +834,12 @@ static void app_loop() {
         }
       }
     }
+    // Second coalesced paint after input (paint-in-drain M1 / SCREEN_POP /
+    // end_call from button). Drain-path pending is flushed above; input can
+    // mark pending after that flush.
+    if (g_core.take_paint_pending() && g_local_owns_screen) {
+      g_core.show_current();
+    }
     const std::uint32_t t = now_ms();
     // Raise-to-wake samples on every loop iteration, gated internally to 100 ms.
     // Driving it from the 200 ms core tick halved the rate and broke the
@@ -894,7 +906,13 @@ static void app_loop() {
       // while session.tick() only moves state. One reading now splits N-36
       // into a rendering problem or a session-logic problem.
       t_phase = board::micros();
-      g_session.tick(t);
+      if (updating) {
+        // Phone may still be mid-transfer before HB resumes; never let the
+        // 10 s drop fire and spam CONTROL CREDIT over OTA ACKs (N-21).
+        g_session.pet_heartbeat(t);
+      } else {
+        g_session.tick(t);
+      }
       note_phase(3u, t_phase);
       if (!updating) {
         t_phase = board::micros();
@@ -958,11 +976,24 @@ static void app_loop() {
       note_phase(5u, t_phase);
       last_batt = t;
     }
-    const bool ambient =
+    // Ambient *profile* = radio interval only (apply_profile already did that
+    // on HELLO). power::Ambient blanks the LCD + backlight — policy lives in
+    // ambient_power_policy.hpp (m44); host test locks it.
+    const bool ambient_radio =
         g_local_owns_screen && g_session.remote_depth() == 0u &&
         g_session.profile_id() == slate::profile::kIdAmbient;
-    if (ambient && slate::power::current() != slate::power::State::Ambient) {
-      slate::power::enter(slate::power::State::Ambient);
+    const bool currently_ambient =
+        slate::power::current() == slate::power::State::Ambient;
+    switch (slate::power::ambient_display_action(
+        g_core.sleeping(), ambient_radio, currently_ambient)) {
+      case slate::power::AmbientDisplayAction::EnterAmbient:
+        slate::power::enter(slate::power::State::Ambient);
+        break;
+      case slate::power::AmbientDisplayAction::EnterActive:
+        slate::power::enter(slate::power::State::Active);
+        break;
+      case slate::power::AmbientDisplayAction::None:
+        break;
     }
     // Phase 6 is the wait itself. A 20 ms request that measures far longer
     // means the app task was ready but not scheduled (something above it is
@@ -971,12 +1002,12 @@ static void app_loop() {
     g_app_sleeping = true;
 #if defined(SLATE_HAS_NIMBLE) && (SLATE_HAS_NIMBLE == 1)
     // Wake from Link::set_app_wake short-circuits this wait when a message lands.
-    (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ambient ? 200u : 20u));
+    (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ambient_radio ? 200u : 20u));
 #else
-    slate::power::sleep_ms(ambient ? 200u : 20u);
+    slate::power::sleep_ms(ambient_radio ? 200u : 20u);
 #endif
     g_app_sleeping = false;
-    if (!ambient) {
+    if (!ambient_radio) {
       note_phase(6u, t_phase);
     }
   }
@@ -1137,6 +1168,7 @@ extern "C" int main() {
   ckh.sample_battery = [](void*) { slate::battery_hw::sample_now(); };
   ckh.hr_refresh = &hr_refresh_hook;
   ckh.send_input = &send_input_msg;
+  ckh.on_local_owns_changed = &on_local_owns_changed;
   ckh.ctx = &g_link;
   g_core.init(ckh, &g_bma);
   // init() memsets the state block and paints from it, so these have to be set

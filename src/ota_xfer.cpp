@@ -89,6 +89,28 @@ void Receiver::send_ack() {
   }
 }
 
+/** ACK the offset, then advertise the window without a second notify when
+ *  possible. Historical ACK+CREDIT back-to-back lost the CREDIT under NimBLE
+ *  mbuf pressure; the phone then sat with creditBytes=0 until chunk timeout
+ *  even though the write had landed (N-21). ACK alone is enough: companions
+ *  refill the lock-step window from ACK. Still emit CREDIT when ACK could not
+ *  be queued, so a CREDIT-only half-reply can arm the sender. */
+void Receiver::send_ack_window() {
+  if (hooks_.send == nullptr) {
+    return;
+  }
+  std::uint8_t msg[7] = {kOpAck};
+  wr_u16(msg + 1, id_);
+  wr_u32(msg + 3, received_);
+  if (hooks_.send(msg, sizeof(msg), hooks_.ctx)) {
+    return;
+  }
+  if (hooks_.send(msg, sizeof(msg), hooks_.ctx)) {
+    return;
+  }
+  send_credit();
+}
+
 void Receiver::send_nak(NakReason reason) {
   // Record before the send so a refusal is visible even with no TX path.
   last_nak_ = reason;
@@ -139,8 +161,7 @@ void Receiver::on_message(const std::uint8_t* msg, std::size_t len) {
 
       // Resume: same id, already active — ACK current offset.
       if (active_ && id == id_) {
-        send_ack();
-        send_credit();
+        send_ack_window();
         return;
       }
       if (active_) {
@@ -163,11 +184,11 @@ void Receiver::on_message(const std::uint8_t* msg, std::size_t len) {
       active_ = true;
       touched_ = true;
       last_nak_ = NakReason::Ok;
-      // ACK first: the companion can proceed from ACK alone; CREDIT is the
-      // refill. Historical CREDIT-then-ACK lost the second notify under mbuf
-      // pressure and left OTA stuck on "Sending BEGIN".
-      send_ack();
-      send_credit();
+      // ACK first: the companion can proceed from ACK alone; CREDIT is only
+      // a fallback when ACK cannot be queued (N-21). Historical CREDIT-then-
+      // ACK, then ACK+CREDIT back-to-back, both lost the second notify under
+      // mbuf pressure and left OTA stuck on "Sending BEGIN" or mid-transfer.
+      send_ack_window();
       break;
     }
     case kOpChunk: {
@@ -189,8 +210,7 @@ void Receiver::on_message(const std::uint8_t* msg, std::size_t len) {
         // Out of step — tell the sender where we actually are, and what the
         // window really is (N-19). Without the credit the sender can rewind
         // its offset but still believe it has no room, and both sides wait.
-        send_ack();
-        send_credit();
+        send_ack_window();
         return;
       }
       if (received_ + data_len > total_) {
@@ -217,14 +237,8 @@ void Receiver::on_message(const std::uint8_t* msg, std::size_t len) {
       // With a one-chunk window that makes every ACK carry permission for
       // exactly the next chunk, which is what the single-slot inbox can hold.
       credit_ = kWindowBytes;
-      // ACK first so the sender fixes its offset, then re-advertise the
-      // window on every chunk (N-19). The link legitimately drops messages
-      // while the app task is busy — the zero-copy inbox holds exactly one —
-      // so a sender that only decrements its own credit drifts out of sync
-      // and both sides wait forever. Making the watch's credit authoritative
-      // once per round trip lets the transfer self-heal after any drop.
-      send_ack();
-      send_credit();
+      // ACK only (N-21): do not follow with a second CREDIT notify.
+      send_ack_window();
       break;
     }
     case kOpAbort: {

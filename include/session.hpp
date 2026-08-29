@@ -45,6 +45,8 @@ enum class PendingDisplay : std::uint8_t {
 enum class ApplyListResult : std::uint8_t {
   Ok = 0,
   Reject,
+  /** Local overlay owns the panel — do not take remote ownership. */
+  Ignored,
 };
 
 struct Hooks {
@@ -93,6 +95,9 @@ public:
 
   // Call ~every 100–500 ms while linked.
   void tick(std::uint32_t now_ms);
+
+  /** Refresh heartbeat clock without requiring a CONTROL HEARTBEAT (OTA). */
+  void pet_heartbeat(std::uint32_t now_ms) { last_hb_ms_ = now_ms; }
 
   // Local BACK within a remote screen → emit SESSION_END USER_BACK or pop.
   // Returns true if an INPUT event was sent.

@@ -118,6 +118,8 @@ constexpr std::uint16_t kSettingRaiseSens = 6u;
 constexpr std::uint16_t kSettingShake = 7u;
 constexpr std::uint16_t kSettingShakeSens = 8u;
 constexpr std::uint16_t kSettingHaptic = 9u;
+// Popup setting IDs remain reserved for SETTINGS_SYNC wire compatibility but
+// are not shown or toggled (notif/calendar full-screen popup rollback).
 constexpr std::uint16_t kSettingCalendarPopup = 10u;
 constexpr std::uint16_t kSettingNotifPopup = 11u;
 constexpr std::uint16_t kSettingHeartbeat = 12u;
@@ -125,7 +127,8 @@ constexpr std::uint16_t kSettingPopupTimeout = 13u;
 
 /** Same page size as the notification shade / launcher. */
 constexpr std::uint8_t kSettingsPageRows = 4u;
-constexpr std::uint8_t kSettingsRowCount = 13u;
+/** Raise…Haptic (9) + Heartbeat (1). Popup rows removed from the UI. */
+constexpr std::uint8_t kSettingsRowCount = 10u;
 
 /** OK button on CALL / EVENT / ALERT overlay. */
 constexpr std::uint16_t kAlertOk = 80u;

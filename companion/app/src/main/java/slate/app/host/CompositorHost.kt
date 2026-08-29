@@ -544,6 +544,16 @@ class CompositorHost(
     private fun syncLinkRadioToFocus() {
         if (SharedLink.otaTransferActive) {
             gatt.setRadioDemand(SlateGattClient.RadioDemand.Streaming)
+            if (session.state == SessionClient.State.Ready ||
+                session.state == SessionClient.State.Connected
+            ) {
+                session.selectProfile(SessionClient.PROFILE_ID_STREAMING)?.let { msg ->
+                    if (session.state == SessionClient.State.Ready) {
+                        LinkLog.i("SET_PROFILE id=Streaming demand=Streaming (OTA)")
+                        gatt.sendMessage(SdpFrame.CHAN_CONTROL, msg)
+                    }
+                }
+            }
             return
         }
         val focused = compositor.focusedAppId
@@ -1085,16 +1095,8 @@ class CompositorHost(
                         // CALL_ALERT path when telephony is available; still
                         // mirror a stub so the shade lists it, but never
                         // auto-INTERRUPT. NLS resync must stay silent.
-                        //
-                        // Notif popup (watch setting): drop any phone-drawn
-                        // screen first so the watch ALERT overlay can reclaim
-                        // the panel instead of sitting under a list redraw.
-                        if (!change.silent &&
-                            watchSettings.current().notifFullscreen &&
-                            compositor.focusedAppId != null
-                        ) {
-                            compositor.resetStack()
-                        }
+                        // Full-screen notif ALERT popup was rolled back —
+                        // stubs only wake + DOUBLE + shade.
                         gatt.sendMessage(
                             SdpFrame.CHAN_SYSTEM,
                             encodeStub(n, silent = change.silent),

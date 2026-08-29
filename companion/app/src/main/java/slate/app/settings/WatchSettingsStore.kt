@@ -127,14 +127,14 @@ class WatchSettingsStore(context: Context) {
             sp.getInt(KEY_SHAKE_SENS, WatchSettings.SENS_NORMAL),
         ),
         hapticEnabled = sp.getBoolean(KEY_HAPTIC, true),
-        calendarPopup = sp.getBoolean(KEY_CAL_POPUP, false),
-        notifFullscreen = sp.getBoolean(KEY_NOTIF_POPUP, false),
+        // Popup overlays rolled back — clear any persisted On values so sync
+        // cannot re-arm EVENT/ALERT behaviour on the watch.
+        calendarPopup = false,
+        notifFullscreen = false,
         heartbeatPeriodS = WatchSettings.clampHeartbeatPeriodS(
             sp.getInt(KEY_HEARTBEAT_S, WatchSettings.HEARTBEAT_DEFAULT_S),
         ),
-        popupTimeoutS = WatchSettings.clampPopupTimeoutS(
-            sp.getInt(KEY_POPUP_TIMEOUT_S, 0),
-        ),
+        popupTimeoutS = 0,
     )
 
     private fun persist(p: WatchSettings.Payload, dirty: Boolean) {
@@ -152,10 +152,10 @@ class WatchSettingsStore(context: Context) {
             .putBoolean(KEY_SHAKE, p.shakeEnabled)
             .putInt(KEY_SHAKE_SENS, WatchSettings.clampSens(p.shakeSensitivity))
             .putBoolean(KEY_HAPTIC, p.hapticEnabled)
-            .putBoolean(KEY_CAL_POPUP, p.calendarPopup)
-            .putBoolean(KEY_NOTIF_POPUP, p.notifFullscreen)
+            .putBoolean(KEY_CAL_POPUP, false)
+            .putBoolean(KEY_NOTIF_POPUP, false)
             .putInt(KEY_HEARTBEAT_S, WatchSettings.clampHeartbeatPeriodS(p.heartbeatPeriodS))
-            .putInt(KEY_POPUP_TIMEOUT_S, WatchSettings.clampPopupTimeoutS(p.popupTimeoutS))
+            .putInt(KEY_POPUP_TIMEOUT_S, 0)
             .putLong(KEY_HIGHEST_SEEN, highestSeenRevision)
             .putBoolean(KEY_DIRTY, dirty)
             .apply()

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sdp_frame.hpp"
+#include "paint_drain_guard.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -67,7 +68,10 @@ public:
     }
     const std::uint8_t ch = channel_;
     const std::uint16_t n = len_;
-    fn(ch, msg_, static_cast<std::size_t>(n));
+    {
+      slate::paint_drain::Scope drain_scope;
+      fn(ch, msg_, static_cast<std::size_t>(n));
+    }
     occupied_ = 0u;
     return true;
   }

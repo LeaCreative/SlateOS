@@ -32,6 +32,8 @@ import kotlinx.coroutines.withTimeout
 import slate.app.link.LinkLog
 import slate.app.link.SharedLink
 import slate.frame.SdpFrame
+import slate.session.SessionClient
+import slate.generated.SdpWire
 import java.security.MessageDigest
 
 data class SlateOtaState(
@@ -126,7 +128,16 @@ class SlateOtaService : Service() {
     private fun beginOtaRadioBoost(gatt: slate.app.link.SlateGattClient) {
         SharedLink.otaTransferActive = true
         gatt.setRadioDemand(slate.app.link.SlateGattClient.RadioDemand.Streaming)
-        LinkLog.i("OTA radio boost: Streaming / HIGH")
+        // Android HIGH alone leaves the watch on Ambient catalog interval.
+        // Push Streaming profile so STATUS aims at ~15 ms (units=12).
+        gatt.sendMessage(
+            SdpFrame.CHAN_CONTROL,
+            byteArrayOf(
+                SdpWire.ControlOp.SET_PROFILE.toByte(),
+                SessionClient.PROFILE_ID_STREAMING.toByte(),
+            ),
+        )
+        LinkLog.i("OTA radio boost: Streaming / HIGH + SET_PROFILE")
     }
 
     private fun endOtaRadioBoost(gatt: slate.app.link.SlateGattClient) {
@@ -181,6 +192,7 @@ class SlateOtaService : Service() {
 
                 // Transfer loop
                 var resyncs = 0
+                var chunksSinceBoost = 0
                 while (state.acknowledgedOffset < image.size) {
                     while (state.sendable > 0) {
                         val chunkSize = minOf(state.sendable, slate.ota.OTA_MAX_CHUNK_BYTES)
@@ -202,6 +214,12 @@ class SlateOtaService : Service() {
                         )
                         gatt.sendMessage(SdpFrame.CHAN_OTA, chunk)
                         state.onChunkSent(chunkSize)
+                        // Re-assert Streaming rarely — SET_PROFILE mid-burst
+                        // competes with CHUNK on the write queue.
+                        if (++chunksSinceBoost >= 256) {
+                            chunksSinceBoost = 0
+                            beginOtaRadioBoost(gatt)
+                        }
                         // Yield frequently so the write queue drains
                         delay(1)
                     }
@@ -233,6 +251,8 @@ class SlateOtaService : Service() {
                                 message = "Re-syncing at ${state.acknowledgedOffset} B",
                             ),
                         )
+                        beginOtaRadioBoost(gatt)
+                        gatt.flushNonOtaWrites("OTA resync")
                         gatt.sendMessage(SdpFrame.CHAN_OTA, beginMsg)
                         continue
                     }
@@ -288,11 +308,10 @@ class SlateOtaService : Service() {
     /**
      * Drain watch messages until BEGIN is acknowledged.
      *
-     * Firmware replies with CREDIT then ACK as two TX notifies. NimBLE can
-     * drop the second under mbuf pressure, which used to leave the phone
-     * waiting the full [BEGIN_TIMEOUT_MS] with credit in hand and no chunks
-     * ever sent. Accept either half alone (default the missing piece) and
-     * resend BEGIN a few times if the watch stays silent.
+     * Firmware replies with ACK then CREDIT as two TX notifies. NimBLE often
+     * drops the second. Waiting for *both* burned a full
+     * [BEGIN_ATTEMPT_TIMEOUT_MS] on every half-reply and made "Sending BEGIN"
+     * feel stuck. Proceed as soon as either half arrives (fill in the other).
      */
     private suspend fun awaitBeginAck(
         gatt: slate.app.link.SlateGattClient,
@@ -302,11 +321,11 @@ class SlateOtaService : Service() {
         var seenCredit: Int? = null
         var seenAckOffset: Int? = null
         var attempt = 0
-        while (seenCredit == null || seenAckOffset == null) {
+        while (seenCredit == null && seenAckOffset == null) {
             attempt++
             try {
                 withTimeout(BEGIN_ATTEMPT_TIMEOUT_MS) {
-                    while (seenCredit == null || seenAckOffset == null) {
+                    while (seenCredit == null && seenAckOffset == null) {
                         val raw = watchMessages.receive()
                         when (val m = slate.ota.decodeWatchMessage(raw)) {
                             is slate.ota.OtaWatchMessage.Credit -> {
@@ -326,45 +345,62 @@ class SlateOtaService : Service() {
                     }
                 }
             } catch (t: TimeoutCancellationException) {
-                when {
-                    seenCredit != null && seenAckOffset == null -> {
-                        // CREDIT without ACK: transfer armed, ACK notify lost.
-                        LinkLog.w(
-                            "OTA BEGIN: CREDIT=$seenCredit without ACK — " +
-                                "assuming offset 0",
-                        )
-                        seenAckOffset = 0
-                    }
-                    seenAckOffset != null && seenCredit == null -> {
-                        LinkLog.w(
-                            "OTA BEGIN: ACK off=$seenAckOffset without CREDIT — " +
-                                "using window ${slate.ota.OTA_WINDOW_BYTES}",
-                        )
-                        seenCredit = slate.ota.OTA_WINDOW_BYTES
-                    }
-                    attempt >= BEGIN_MAX_ATTEMPTS -> {
-                        error(
-                            "No OTA BEGIN reply after $BEGIN_MAX_ATTEMPTS attempts " +
-                                "(${BEGIN_ATTEMPT_TIMEOUT_MS}ms each). " +
-                                "Check battery ≥30% / IMAGE_OK confirmed.",
-                        )
-                    }
-                    else -> {
-                        LinkLog.w(
-                            "OTA BEGIN silent — resend $attempt/$BEGIN_MAX_ATTEMPTS",
-                        )
-                        publish(
-                            SlateOtaState(
-                                active = true,
-                                progress = 0,
-                                message = "Retrying BEGIN ($attempt/$BEGIN_MAX_ATTEMPTS)",
-                            ),
-                        )
-                        gatt.flushNonOtaWrites("OTA BEGIN resend")
-                        gatt.sendMessage(SdpFrame.CHAN_OTA, beginMsg)
+                if (attempt >= BEGIN_MAX_ATTEMPTS) {
+                    error(
+                        "No OTA BEGIN reply after $BEGIN_MAX_ATTEMPTS attempts " +
+                            "(${BEGIN_ATTEMPT_TIMEOUT_MS}ms each). " +
+                            "Check battery ≥30% / IMAGE_OK confirmed.",
+                    )
+                }
+                LinkLog.w(
+                    "OTA BEGIN silent — resend $attempt/$BEGIN_MAX_ATTEMPTS",
+                )
+                publish(
+                    SlateOtaState(
+                        active = true,
+                        progress = 0,
+                        message = "Retrying BEGIN ($attempt/$BEGIN_MAX_ATTEMPTS)",
+                    ),
+                )
+                gatt.flushNonOtaWrites("OTA BEGIN resend")
+                gatt.sendMessage(SdpFrame.CHAN_OTA, beginMsg)
+            }
+        }
+        if (seenCredit == null) {
+            LinkLog.w(
+                "OTA BEGIN: ACK off=$seenAckOffset without CREDIT — " +
+                    "using window ${slate.ota.OTA_WINDOW_BYTES}",
+            )
+            seenCredit = slate.ota.OTA_WINDOW_BYTES
+        }
+        if (seenAckOffset == null) {
+            LinkLog.w(
+                "OTA BEGIN: CREDIT=$seenCredit without ACK — assuming offset 0",
+            )
+            seenAckOffset = 0
+        }
+        // Drain a trailing twin notify if it arrives within a short grace so
+        // it does not get misread as a chunk reply later.
+        try {
+            withTimeout(150L) {
+                while (true) {
+                    val raw = watchMessages.receive()
+                    when (val m = slate.ota.decodeWatchMessage(raw)) {
+                        is slate.ota.OtaWatchMessage.Credit -> {
+                            seenCredit = m.credit.creditBytes
+                            LinkLog.i("OTA BEGIN trailing CREDIT=${seenCredit}")
+                        }
+                        is slate.ota.OtaWatchMessage.Ack -> {
+                            seenAckOffset = m.ack.received
+                            LinkLog.i("OTA BEGIN trailing ACK off=${seenAckOffset}")
+                        }
+                        is slate.ota.OtaWatchMessage.Nak ->
+                            error("Watch rejected BEGIN: ${m.nak.reason}")
+                        else -> {}
                     }
                 }
             }
+        } catch (_: TimeoutCancellationException) {
         }
         state.onBeginAcknowledged(
             creditFromWatch = seenCredit ?: slate.ota.OTA_WINDOW_BYTES,
@@ -433,18 +469,16 @@ class SlateOtaService : Service() {
         /** Resends before giving up when the watch never answers BEGIN. */
         private const val BEGIN_MAX_ATTEMPTS = 3
         /** Timeout waiting for any ACK/CREDIT/NAK during chunk transfer. */
-        // Lock-step now (N-19): a chunk is answered as soon as the app task
-        // drains it, so a long wait means the chunk was lost, not slow. Keep
-        // it well clear of the ~5 s BEGIN erase and a ~200 ms repaint, but
-        // short enough that a lost chunk costs seconds rather than a minute.
-        private const val CHUNK_TIMEOUT_MS = 5_000L
+        // Lock-step (N-19): one chunk → one ACK. Sector erase on write is
+        // ~60–300 ms, so multi-second silence means a lost notify or a dropped
+        // inbox slot — recover quickly rather than parking for 5 s each time.
+        private const val CHUNK_TIMEOUT_MS = 2_500L
 
         /**
-         * Resume handshakes tolerated before giving up (N-19). Each one
-         * recovers from dropped chunks; a transfer that needs many is telling
-         * you something else is wrong.
+         * Resume handshakes tolerated before giving up (N-19). Real drops still
+         * need headroom; ACK-without-CREDIT used to burn these on false stalls.
          */
-        private const val MAX_RESYNCS = 20
+        private const val MAX_RESYNCS = 40
 
         private val stateMutable = MutableStateFlow(SlateOtaState())
         val state = stateMutable.asStateFlow()

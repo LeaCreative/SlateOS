@@ -4,6 +4,7 @@
 #include "bma_config.hpp"
 #include "local_budgets.hpp"
 #include "local_ui.hpp"
+#include "paint_drain_guard.hpp"
 #include "persist.hpp"
 #include "sdp_input.hpp"
 #include "sdp_opcodes.hpp"
@@ -188,7 +189,9 @@ void Core::on_system_message(const std::uint8_t* msg, std::size_t len) {
       detail_req_ms_ = 0u;
       wake_display();
       local_state().screen = local::Screen::NotifDetail;
-      show_current();
+      // Drain path: defer full paint (paint-in-drain M2).
+      forget_pushed_digest();
+      mark_paint_pending();
       return;
     }
     case notif::Ingest::CallAlert: {
@@ -197,34 +200,20 @@ void Core::on_system_message(const std::uint8_t* msg, std::size_t len) {
       if (!notif::parse_call_alert(msg, len, caller, notif::kCallerCap, &clen)) {
         return;
       }
-      enter_overlay("CALL", caller, clen, sdp::haptic_pattern::TRIPLE_LONG,
-                    /*use_popup_timeout=*/false);
+      enter_call(caller, clen);
       return;
     }
-    case notif::Ingest::EventAlert: {
-      if (local_state().settings.calendar_popup == 0u) {
-        return;
-      }
-      char label[notif::kCallerCap];
-      std::uint8_t llen = 0u;
-      if (!notif::parse_label_alert(msg, len, notif::kOpEventAlert, label,
-                                    notif::kCallerCap, &llen)) {
-        return;
-      }
-      enter_overlay("EVENT", label, llen, sdp::haptic_pattern::SHORT,
-                    /*use_popup_timeout=*/true);
+    case notif::Ingest::EventAlert:
+      // Calendar EVENT full-screen popup removed (rollback to pre-popup).
       return;
-    }
     case notif::Ingest::CallEnd:
       end_call_screen();
       return;
     case notif::Ingest::StubNew: {
       const bool on_call = local_state().screen == local::Screen::Call;
-      const bool popup = local_state().settings.notif_fullscreen != 0u && !on_call;
       // Coalesce: rapid live UPSERTs share one DOUBLE, not one per stub.
       // Reconnect bulk sync uses FLAG_SILENT → StubUpdate (no haptic here).
-      // Skip DOUBLE when a full-screen ALERT will raise (one buzz only).
-      if (!on_call && !popup && hooks_.haptic != nullptr) {
+      if (!on_call && hooks_.haptic != nullptr) {
         const std::uint32_t now = last_tick_ms_;
         const bool due = last_stub_haptic_ms_ == 0u ||
                          static_cast<std::uint32_t>(now - last_stub_haptic_ms_) >=
@@ -234,30 +223,11 @@ void Core::on_system_message(const std::uint8_t* msg, std::size_t len) {
           last_stub_haptic_ms_ = now == 0u ? 1u : now;
         }
       }
-      if (popup) {
-        // Prefer the stub just ingested (new rows append at the end).
-        const notif::Entry* newest = nullptr;
-        if (notifs_.count > 0u) {
-          newest = notif::at(&notifs_,
-                             static_cast<std::uint8_t>(notifs_.count - 1u));
-        }
-        const char* title = "Notification";
-        std::uint8_t tlen = 12u;
-        if (newest != nullptr && newest->title_len > 0u) {
-          title = newest->title;
-          tlen = newest->title_len;
-        }
-        // Single ALERT overlay — never open the multi-row shade as the popup.
-        // enter_overlay wakes + paints; do not wake first (would queue a Face
-        // paint while asleep).
-        enter_overlay("ALERT", title, tlen, sdp::haptic_pattern::TRIPLE_LONG,
-                      /*use_popup_timeout=*/true);
-        return;
-      }
       wake_display(5u);
       if (local_state().screen == local::Screen::Notifs ||
           local_state().screen == local::Screen::Face) {
-        show_current();
+        forget_pushed_digest();
+        mark_paint_pending();
       } else {
         mark_paint_pending();
       }
@@ -278,7 +248,8 @@ void Core::on_system_message(const std::uint8_t* msg, std::size_t len) {
             local_state().screen = local::Screen::Notifs;
           }
         }
-        show_current();
+        forget_pushed_digest();
+        mark_paint_pending();
       } else {
         mark_paint_pending();
       }
@@ -309,56 +280,34 @@ void Core::buzz_short() {
 }
 
 void Core::enter_call(const char* caller, std::uint8_t caller_len) {
-  enter_overlay("CALL", caller, caller_len, sdp::haptic_pattern::TRIPLE_LONG,
-                /*use_popup_timeout=*/false);
-}
-
-void Core::enter_overlay(const char* headline, const char* label,
-                         std::uint8_t label_len, std::uint8_t haptic_pattern,
-                         bool use_popup_timeout) {
-  // Reclaim the panel and set Call screen BEFORE wake_display: a sleep wake
-  // sets paint_pending_, and that deferred paint must draw the overlay, not
-  // the previous Face/remote screen.
+  // Reclaim the panel before wake: a sleep wake sets paint_pending_, and that
+  // deferred paint must draw CALL, not the previous Face/remote screen.
+  // on_local_owns_changed syncs g_local_owns_screen (M1) so post-drain flush runs.
   set_local_owns_screen(true);
-  if (headline != nullptr) {
-    std::size_t i = 0u;
-    while (headline[i] != '\0' && i + 1u < sizeof(local_state().alert_headline)) {
-      local_state().alert_headline[i] = headline[i];
-      ++i;
-    }
-    local_state().alert_headline[i] = '\0';
-  } else {
-    local_state().alert_headline[0] = '\0';
-  }
-  if (label != nullptr && label_len > 0u) {
+  local_state().alert_headline[0] = 'C';
+  local_state().alert_headline[1] = 'A';
+  local_state().alert_headline[2] = 'L';
+  local_state().alert_headline[3] = 'L';
+  local_state().alert_headline[4] = '\0';
+  if (caller != nullptr && caller_len > 0u) {
     const std::uint8_t n =
-        label_len < sizeof(local_state().alert_label)
-            ? label_len
+        caller_len < sizeof(local_state().alert_label)
+            ? caller_len
             : static_cast<std::uint8_t>(sizeof(local_state().alert_label) - 1u);
-    std::memcpy(local_state().alert_label, label, n);
+    std::memcpy(local_state().alert_label, caller, n);
     local_state().alert_label[n] = '\0';
   } else {
     local_state().alert_label[0] = '\0';
   }
   local_state().screen = local::Screen::Call;
   wake_display(5u);
-  if (use_popup_timeout) {
-    const std::uint8_t hold =
-        settings_sync::clamp_popup_timeout_s(local_state().settings.popup_timeout_s);
-    if (hold == 0u) {
-      // Stay until OK — do not auto-dismiss.
-      call_until_ms_ = 0u;
-    } else {
-      call_until_ms_ = last_tick_ms_ + static_cast<std::uint32_t>(hold) * 1000u;
-    }
-  } else {
-    // Incoming-call screen: 10 s + OK (unchanged).
-    call_until_ms_ = last_tick_ms_ + 10000u;
-  }
+  call_until_ms_ = last_tick_ms_ + 10000u;
   if (hooks_.haptic != nullptr) {
-    hooks_.haptic(haptic_pattern, hooks_.ctx);
+    hooks_.haptic(sdp::haptic_pattern::TRIPLE_LONG, hooks_.ctx);
   }
-  show_current();
+  // Drain path: owns → Screen::Call → wake → haptic → pending (M4).
+  forget_pushed_digest();
+  mark_paint_pending();
 }
 
 void Core::end_call_screen() {
@@ -369,12 +318,21 @@ void Core::end_call_screen() {
   local_state().alert_label[0] = '\0';
   local_state().alert_headline[0] = '\0';
   local_state().screen = local::Screen::Face;
-  show_current();
+  forget_pushed_digest();
+  // SYSTEM CallEnd runs inside AppInbox drain — defer. Button / tap / tick
+  // timeout are outside drain and must paint now (continue paths skip the
+  // post-input flush).
+  if (slate::paint_drain::in_drain()) {
+    mark_paint_pending();
+  } else {
+    show_current();
+  }
 }
 
 void Core::apply_cts_time(std::uint32_t unix_epoch_sec) {
   clock::apply_cts_sync(unix_epoch_sec);
-  show_current();
+  // TIME_SYNC arrives inside the inbox drain — coalesce with post-drain paint.
+  mark_paint_pending();
 }
 
 void Core::show_ota_progress(std::uint8_t pct) {
@@ -433,6 +391,8 @@ void Core::show_current() {
   if (hooks_.push_list == nullptr) {
     return;
   }
+  // Layer B: count full local paints that still run inside AppInbox drain.
+  slate::paint_drain::note_local_paint();
   // One guard, here, rather than at each call site. Gating callers one at a
   // time missed a different path three times running (N-29, N-30): the diag
   // overlay, the minute rollover, the stale hook — and still others call this
@@ -1010,29 +970,10 @@ bool Core::on_tap_elem(std::uint16_t elem_id) {
       local_state().settings.haptic_enabled =
           local_state().settings.haptic_enabled ? 0u : 1u;
       break;
-    case local::kSettingCalendarPopup:
-      local_state().settings.calendar_popup =
-          local_state().settings.calendar_popup ? 0u : 1u;
-      break;
-    case local::kSettingNotifPopup:
-      local_state().settings.notif_fullscreen =
-          local_state().settings.notif_fullscreen ? 0u : 1u;
-      break;
     case local::kSettingHeartbeat:
       local_state().settings.heartbeat_period_s =
           (local_state().settings.heartbeat_period_s == 4u) ? 2u : 4u;
       break;
-    case local::kSettingPopupTimeout: {
-      // Cycle Until OK → 4 → 8 → 12 → Until OK.
-      const std::uint8_t cur = settings_sync::clamp_popup_timeout_s(
-          local_state().settings.popup_timeout_s);
-      local_state().settings.popup_timeout_s =
-          (cur == 0u)    ? 4u
-          : (cur == 4u)  ? 8u
-          : (cur == 8u)  ? 12u
-                         : 0u;
-      break;
-    }
     default:
       changed = false;
       break;
@@ -1081,7 +1022,9 @@ bool Core::apply_settings_sync(const settings_sync::Payload& incoming) {
   if (hooks_.hr_refresh) {
     hooks_.hr_refresh(hooks_.ctx);
   }
-  show_current();
+  // SETTINGS_SYNC arrives on the drain path — coalesce with post-drain paint.
+  forget_pushed_digest();
+  mark_paint_pending();
   return true;
 }
 

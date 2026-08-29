@@ -4,9 +4,10 @@
 > noted). Roadmap wishes and closed defects live elsewhere; this file is the
 > capability map so agents and operators do not under- or over-claim.
 >
-> Written **20 August 2026**. Prefer this over stale sections of
-> `companion-manual.md` / older handover text. Open bugs and next work remain in
-> [`issue-prompts-open.md`](issue-prompts-open.md).
+> Written **20 August 2026**; versions row refreshed **27 August 2026**. Prefer
+> this over stale sections of `companion-manual.md` / older handover text. Open
+> bugs and next work remain in [`issue-prompts-open.md`](issue-prompts-open.md).
+> Failure patterns (mandatory for agents): [`lessons-learned.md`](lessons-learned.md).
 
 ---
 
@@ -15,8 +16,8 @@
 | Piece | Identity |
 |---|---|
 | Accuracy after ACC_CONF `0x28` | **Acceptable** (operator, 10 Aug) |
-| Last packaged DFU | `build/dfu/slate-dfu.zip` - SHA-256 prefix **`BFD9146EFEF7`** (`0.1.0-m31`, MCUBoot 0.1.31). OTA needed. |
-| Companion APK | **`0.8.2-p103`** (versionCode **104**) - popup hold Until OK / 4/8/12 s + SETTINGS_SYNC v8. |
+| Last packaged DFU | `build/dfu/slate-dfu.zip` / `Downloads/slate-dfu-m45.zip` — face stamp **`0.1.0-m45`**, MCUBoot **0.1.45**. Paint-in-drain migration (SYSTEM/CALL/settings defer paint). |
+| Companion APK | **`0.8.2-p117`** (versionCode **118**) — version bump with m44; OTA lock-step remains p116. |
 | Host tests | Run with `-E ble_link` (`ble_link` still fails on purpose until investigated) |
 | Link RAM slack | **~3016 B** (`__StackLimit` − `__heap_end__`); static RAM ~89% after I-19 ScreenBlock reclaim |
 
@@ -34,10 +35,10 @@
 
 ### Local resilient core
 - **Face:** time, date, optional steps, battery, link cue, trial amber bar, version/diag overlay (all of Face diag, including the version line, hide together).
-- **Settings** (swipe face **left→right**): raise-to-wake + Soft/Normal/Hard sensitivity, shake-to-wake (default Off) + sensitivity, display timeout (incl. never), show steps, face diag, HR, Vibrations, **Cal popup**, **Notif popup**, **Heartbeat** (2 s / 4 s), **Popup hold** (Until OK / 4 / 8 / 12 s). Bidirectional `SETTINGS_SYNC` v8 (0x21) with phone; persisted (`SLT3`).
+- **Settings** (swipe face **left→right**): raise-to-wake + Soft/Normal/Hard sensitivity, shake-to-wake (default Off) + sensitivity, display timeout (incl. never), show steps, face diag, HR, Vibrations, **Heartbeat** (2 s / 4 s). Bidirectional `SETTINGS_SYNC` (wire still carries reserved popup fields, unused). Persisted (`SLT3`).
 - **Swipe policy:** settings **right→left** → face (not launcher); launcher **left→right** → close (not settings); face **right→left** → launcher when linked.
-- **Notifs shade** (swipe down from face): SYSTEM ch4 stubs (notification titles); body on demand via INPUT `NOTIF_REQ` + SYSTEM `BODY`. Amber status glyph while stubs remain. Live stubs wake + DOUBLE haptic; **reconnect bulk sync and NLS resync use FLAG_SILENT** (no wake/haptic - needs matching firmware). Companion also skips unchanged NLS re-ingests and debounces NLS reconnect storms (`0.8.2-p65`). Optional full-screen **ALERT** when **Notif popup** is On (default hold until OK; optional 4/8/12 s auto-dismiss without OK button).
-- **Calendar EVENT** overlay when **Cal popup** is On (phone AlarmManager → `EVENT_ALERT`); same Popup hold setting as notification ALERTs.
+- **Notifs shade** (swipe down from face): SYSTEM ch4 stubs (notification titles); body on demand via INPUT `NOTIF_REQ` + SYSTEM `BODY`. Amber status glyph while stubs remain. Live stubs wake + DOUBLE haptic; **reconnect bulk sync and NLS resync use FLAG_SILENT** (no wake/haptic - needs matching firmware). Companion also skips unchanged NLS re-ingests and debounces NLS reconnect storms (`0.8.2-p65`). No full-screen notif ALERT overlay (rolled back).
+- **Calendar**: JS calendar app + phone adapter remain; full-screen **EVENT** overlay / `EVENT_ALERT` raise rolled back.
 - Display sleep (default **20 s**, configurable); wake on button, double-tap, **raise-to-wake**, optional **shake-to-wake**, charger edge, alerts.
 - Offline launcher swipe → “not connected”.
 - Haptics via FreeRTOS timer motor driver.

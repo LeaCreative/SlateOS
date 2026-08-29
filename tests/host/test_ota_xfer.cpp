@@ -362,8 +362,9 @@ int main() {
     std::memcpy(begin + 7, sha, 32);
     r.on_message(begin, sizeof(begin));
 
-    // Model the sender the way the companion does: an absolute credit set by
-    // the watch, decremented locally as chunks go out.
+    // Model the sender the way the companion does (N-21): absolute credit from
+    // CREDIT notifies, and ACK alone refills the lock-step window when CREDIT
+    // was dropped (or never sent).
     int credit = 0;
     std::uint32_t sent = 0u;
     std::uint32_t acked = 0u;
@@ -378,12 +379,15 @@ int main() {
                   (static_cast<std::uint32_t>(t[5]) << 16) |
                   (static_cast<std::uint32_t>(t[6]) << 24);
           if (acked < sent) sent = acked;  // rewind, as the companion does
+          if (credit <= 0 && acked < kTotal) {
+            credit = static_cast<int>(slate::ota::kWindowBytes);
+          }
         }
       }
       g_tx.clear();
     };
     pump_tx();
-    expect(credit > 0, "drop: initial credit advertised");
+    expect(credit > 0, "drop: initial window from ACK (or CREDIT)");
 
     // Every third chunk is dropped in flight — the app task was busy.
     int dropped = 0;

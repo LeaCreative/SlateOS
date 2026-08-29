@@ -70,9 +70,12 @@ compositor focus:
 | Camera / **SDP OTA in flight** | `HIGH` | Streaming (2) |
 
 Firmware `apply_profile(Ambient)` only requests the 500 ms interval; it no
-longer forces LCD sleep on HELLO (app_loop still enters Ambient when the local
-face owns the screen). SDP OTA must boost to Streaming for the transfer
-(`SharedLink.otaTransferActive`); otherwise Ambient LOW_POWER throttles it.
+longer forces LCD sleep on HELLO. `app_loop` may enter `power::Ambient` (LCD
+SLPIN + backlight off) **only while Core is sleeping** — not merely because
+the local face owns the screen with an Ambient profile (that blanked the face
+forever after Ready; fixed in m44). SDP OTA must boost to Streaming for the
+transfer (`SharedLink.otaTransferActive`); otherwise Ambient LOW_POWER
+throttles it.
 
 ## Companion GATT (central)
 

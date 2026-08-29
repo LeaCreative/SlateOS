@@ -93,6 +93,7 @@ public:
 private:
   void send_credit();
   void send_ack();
+  void send_ack_window();
   void send_nak(NakReason reason);
   void reset();
   bool battery_ok() const;

@@ -24,6 +24,12 @@ constexpr std::uint8_t kFlagOngoing = 1u << 0;
 constexpr std::uint8_t kFlagClearable = 1u << 1;
 /** Phone bulk-sync / reconnect: retain stub without wake or haptic. */
 constexpr std::uint8_t kFlagSilent = 1u << 2;
+/**
+ * Phone requests a full-screen ALERT for this loud UPSERT (Notif popup On).
+ * Lets the companion drive the overlay even if the watch's persisted copy of
+ * notif_fullscreen is stale after a settings-magic reset.
+ */
+constexpr std::uint8_t kFlagPopup = 1u << 3;
 
 /** Stub rows only (no resident body). Bodies live in Core's detail buffer. */
 constexpr std::uint8_t kMaxEntries = 24u;

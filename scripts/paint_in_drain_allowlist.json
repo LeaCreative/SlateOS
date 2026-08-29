@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "Paint-in-drain exceptions. Only DISPLAY apply_list may push on the drain path after m45 migration.",
+  "seeds": [
+    {"file": "src/main.cpp", "function": "on_app_message"},
+    {"file": "src/main.cpp", "function": "apply_list"},
+    {"file": "src/main.cpp", "function": "show_watch_face"},
+    {"file": "src/session.cpp", "function": "on_control"},
+    {"file": "src/session.cpp", "function": "on_display"},
+    {"file": "src/local_core.cpp", "function": "on_system_message"},
+    {"file": "src/local_core.cpp", "function": "enter_call"},
+    {"file": "src/local_core.cpp", "function": "end_call_screen"},
+    {"file": "src/local_core.cpp", "function": "apply_cts_time"},
+    {"file": "src/local_core.cpp", "function": "apply_settings_sync"}
+  ],
+  "forbidden_callees": [
+    "show_current",
+    "show_ota_progress",
+    "show_diag_band"
+  ],
+  "cross_file_edges": [
+    {"from_file": "src/main.cpp", "from_function": "on_app_message", "to_file": "src/local_core.cpp", "to_function": "on_system_message"},
+    {"from_file": "src/main.cpp", "from_function": "on_app_message", "to_file": "src/local_core.cpp", "to_function": "apply_cts_time"},
+    {"from_file": "src/main.cpp", "from_function": "on_app_message", "to_file": "src/local_core.cpp", "to_function": "apply_settings_sync"},
+    {"from_file": "src/main.cpp", "from_function": "on_app_message", "to_file": "src/session.cpp", "to_function": "on_control"},
+    {"from_file": "src/main.cpp", "from_function": "on_app_message", "to_file": "src/session.cpp", "to_function": "on_display"},
+    {"from_file": "src/session.cpp", "from_function": "on_display", "to_file": "src/main.cpp", "to_function": "apply_list"},
+    {"from_file": "src/session.cpp", "from_function": "on_control", "to_file": "src/main.cpp", "to_function": "show_watch_face"},
+    {"from_file": "src/local_core.cpp", "from_function": "on_system_message", "to_file": "src/local_core.cpp", "to_function": "enter_call"},
+    {"from_file": "src/local_core.cpp", "from_function": "on_system_message", "to_file": "src/local_core.cpp", "to_function": "end_call_screen"}
+  ],
+  "exceptions": [
+    {
+      "file": "src/main.cpp",
+      "function": "apply_list",
+      "callee": "push_list",
+      "reason": "DISPLAY remote screen apply — required on drain path",
+      "expires": null
+    },
+    {
+      "file": "src/local_core.cpp",
+      "function": "end_call_screen",
+      "callee": "show_current",
+      "reason": "Input/tick path only (gated by !paint_drain::in_drain); SYSTEM CallEnd uses mark_paint_pending",
+      "expires": null
+    }
+  ]
+}

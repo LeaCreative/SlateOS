@@ -167,10 +167,11 @@ class OtaXferTest {
         assertIs<OtaSendAction.SendChunks>(action1)
         assertEquals(0, action1.fromOffset)
 
-        // Simulate sending 512 bytes
+        // Simulate sending 512 bytes (lock-step window, not the old 2048 credit)
         state.onChunkSent(512)
         assertEquals(512, state.sentOffset)
-        assertEquals(2048 - 512, state.creditBytes)
+        assertEquals(0, state.creditBytes)
+        assertEquals(0, state.sendable)
 
         // Watch ACKs 512
         val ack2 = OtaWatchMessage.Ack(OtaAck(id = 1, received = 512))
@@ -256,6 +257,99 @@ class OtaXferTest {
         state.onChunkSent(300)
         // credit = 0, remaining = 700, sendable = 0
         assertEquals(0, state.sendable)
+    }
+
+    @Test
+    fun `N19 sendable is zero whenever sent differs from acked`() {
+        val state = OtaSenderState(id = 20, imageSize = 4096)
+        state.onBeginAcknowledged(creditFromWatch = OTA_WINDOW_BYTES, ackedOffset = 0)
+        assertEquals(OTA_WINDOW_BYTES, state.sendable)
+
+        state.onChunkSent(OTA_WINDOW_BYTES)
+        assertEquals(OTA_WINDOW_BYTES, state.sentOffset)
+        assertEquals(0, state.acknowledgedOffset)
+        assertEquals(0, state.sendable)
+
+        // Illegal dual-send (caller ignored sendable): still must not advertise more.
+        state.onChunkSent(OTA_WINDOW_BYTES)
+        assertEquals(OTA_WINDOW_BYTES * 2, state.sentOffset)
+        assertEquals(0, state.acknowledgedOffset)
+        assertEquals(0, state.sendable)
+    }
+
+    @Test
+    fun `N19 sequence CREDIT ignored then ACK opens exactly one window`() {
+        val state = OtaSenderState(id = 21, imageSize = 4096)
+        state.onBeginAcknowledged(creditFromWatch = OTA_WINDOW_BYTES, ackedOffset = 0)
+        val first = state.onWatchMessage(
+            OtaWatchMessage.Ack(OtaAck(id = 21, received = 0)),
+        )
+        assertIs<OtaSendAction.SendChunks>(first)
+        assertEquals(0, first.fromOffset)
+        assertEquals(OTA_WINDOW_BYTES, first.creditBytes)
+
+        state.onChunkSent(OTA_WINDOW_BYTES)
+        assertEquals(0, state.sendable)
+
+        val credit = state.onWatchMessage(OtaWatchMessage.Credit(OtaCredit(OTA_WINDOW_BYTES)))
+        assertIs<OtaSendAction.Wait>(credit)
+        assertEquals(0, state.sendable)
+
+        val ack = state.onWatchMessage(
+            OtaWatchMessage.Ack(OtaAck(id = 21, received = OTA_WINDOW_BYTES)),
+        )
+        assertIs<OtaSendAction.SendChunks>(ack)
+        assertEquals(OTA_WINDOW_BYTES, ack.fromOffset)
+        assertEquals(OTA_WINDOW_BYTES, ack.creditBytes)
+        assertEquals(OTA_WINDOW_BYTES, state.sendable)
+    }
+
+    @Test
+    fun `N19 ACK with zero credit refills lock-step window`() {
+        val state = OtaSenderState(id = 9, imageSize = 4096)
+        state.onBeginAcknowledged(creditFromWatch = OTA_WINDOW_BYTES, ackedOffset = 0)
+        state.onChunkSent(OTA_WINDOW_BYTES)
+        assertEquals(0, state.sendable)
+        assertEquals(OTA_WINDOW_BYTES, state.sentOffset)
+
+        // Watch wrote the chunk and ACKed; CREDIT notify was dropped (N-21).
+        val action = state.onWatchMessage(
+            OtaWatchMessage.Ack(OtaAck(id = 9, received = OTA_WINDOW_BYTES)),
+        )
+        assertIs<OtaSendAction.SendChunks>(action)
+        assertEquals(OTA_WINDOW_BYTES, state.creditBytes)
+        assertEquals(OTA_WINDOW_BYTES, state.acknowledgedOffset)
+        assertEquals(OTA_WINDOW_BYTES, state.sentOffset)
+        assertEquals(OTA_WINDOW_BYTES, state.sendable)
+    }
+
+    @Test
+    fun `N19 ignores CREDIT while a chunk is in flight`() {
+        val state = OtaSenderState(id = 10, imageSize = 4096)
+        state.onBeginAcknowledged(creditFromWatch = OTA_WINDOW_BYTES, ackedOffset = 0)
+        state.onChunkSent(OTA_WINDOW_BYTES)
+        assertEquals(0, state.sendable)
+
+        // Trailing CREDIT must not open a second in-flight chunk (N-19).
+        val action = state.onWatchMessage(OtaWatchMessage.Credit(OtaCredit(OTA_WINDOW_BYTES)))
+        assertIs<OtaSendAction.Wait>(action)
+        assertEquals(0, state.sendable)
+        assertEquals(OTA_WINDOW_BYTES, state.sentOffset)
+        assertEquals(0, state.acknowledgedOffset)
+    }
+
+    @Test
+    fun `N19 stale ACK rewinds overshoot then allows one lock-step chunk`() {
+        val state = OtaSenderState(id = 11, imageSize = 160_636)
+        state.onBeginAcknowledged(creditFromWatch = OTA_WINDOW_BYTES, ackedOffset = 14336)
+        // Bug recreation: two chunks went out; watch still at 14336.
+        state.onChunkSent(OTA_WINDOW_BYTES)
+        // After ACK sync, only one chunk may follow.
+        val action = state.onWatchMessage(OtaWatchMessage.Ack(OtaAck(id = 11, received = 14336)))
+        assertIs<OtaSendAction.SendChunks>(action)
+        assertEquals(14336, state.sentOffset)
+        assertEquals(14336, state.acknowledgedOffset)
+        assertEquals(OTA_WINDOW_BYTES, state.sendable)
     }
 
     @Test

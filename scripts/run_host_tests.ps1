@@ -14,7 +14,8 @@ Set-Location $Root
 
 $cmake = "C:\Program Files\CMake\bin\cmake.exe"
 if (-not (Test-Path $cmake)) {
-    $cmake = (Get-Command cmake -ErrorAction SilentlyContinue)?.Source
+    $cmd = Get-Command cmake -ErrorAction SilentlyContinue
+    if ($cmd) { $cmake = $cmd.Source }
 }
 if (-not $cmake) { throw "cmake not found" }
 

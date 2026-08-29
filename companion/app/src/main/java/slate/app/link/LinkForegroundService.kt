@@ -108,15 +108,7 @@ class LinkForegroundService : Service() {
         }
         LinkLog.i("LinkForegroundService onCreate (compositor host)")
         CalendarReminderScheduler.reschedule(this)
-        scope.launch {
-            var lastCalPopup: Boolean? = null
-            WatchSettingsStore.get(this@LinkForegroundService).settings.collect { s ->
-                if (lastCalPopup != s.calendarPopup) {
-                    lastCalPopup = s.calendarPopup
-                    CalendarReminderScheduler.reschedule(this@LinkForegroundService)
-                }
-            }
-        }
+        // Cancel any leftover calendar EVENT_ALERT alarms from older builds.
         scope.launch {
             client.metrics.collect { m ->
                 val text = if (m.connected) {
@@ -423,7 +415,14 @@ class LinkForegroundService : Service() {
                     store.current().heartbeatPeriodS,
                 ) * 1000L
                 delay(periodMs)
-                if (!client.metrics.value.connected || SharedLink.benchmarkPaused) continue
+                if (!client.metrics.value.connected) continue
+                // OTA sets benchmarkPaused so DISPLAY/SYSTEM stay quiet, but the
+                // watch still enforces a 10 s HEARTBEAT drop. Silencing HB made
+                // session.tick spam CONTROL CREDIT every ~200 ms and starve OTA
+                // ACK notifies (N-21). Keep HB alive while SDP OTA is running.
+                if (SharedLink.benchmarkPaused && !SharedLink.otaTransferActive) {
+                    continue
+                }
                 val hb = compositorHost?.sessionHeartbeat() ?: continue
                 client.sendMessage(SdpFrame.CHAN_CONTROL, hb)
             }

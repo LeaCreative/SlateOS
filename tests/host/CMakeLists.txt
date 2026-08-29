@@ -271,6 +271,46 @@ target_include_directories(test_ota_xfer PRIVATE "${SLATE_ROOT}/include")
 target_compile_options(test_ota_xfer PRIVATE -Wall -Wextra -Wpedantic)
 slate_host_test(test_ota_xfer ota_xfer)
 
+# m44 Ambient display policy (header-only; no power.cpp).
+add_executable(test_ambient_power_policy
+  test_ambient_power_policy.cpp
+)
+target_include_directories(test_ambient_power_policy PRIVATE "${SLATE_ROOT}/include")
+target_compile_options(test_ambient_power_policy PRIVATE -Wall -Wextra -Wpedantic)
+slate_host_test(test_ambient_power_policy ambient_power_policy)
+
+# Paint-in-drain Layer B: AppInbox Scope + note_local_paint counter.
+add_executable(test_paint_drain_guard
+  test_paint_drain_guard.cpp
+)
+target_include_directories(test_paint_drain_guard PRIVATE "${SLATE_ROOT}/include")
+target_compile_options(test_paint_drain_guard PRIVATE -Wall -Wextra -Wpedantic)
+slate_host_test(test_paint_drain_guard paint_drain_guard)
+
+# App-loop sim: SYSTEM UPSERT storm, CallAlert, owns skew, dual flush.
+add_executable(test_paint_drain_storm
+  test_paint_drain_storm.cpp
+  "${SLATE_ROOT}/src/persist.cpp"
+  "${SLATE_ROOT}/src/wall_clock.cpp"
+  "${SLATE_ROOT}/src/notif_store.cpp"
+  "${SLATE_ROOT}/src/alarm_sched.cpp"
+  "${SLATE_ROOT}/src/battery.cpp"
+  "${SLATE_ROOT}/src/local_ui.cpp"
+  "${SLATE_ROOT}/src/local_core.cpp"
+  "${SLATE_ROOT}/src/bma42x.cpp"
+  "${SLATE_ROOT}/src/raise_wake.cpp"
+  "${SLATE_ROOT}/src/shake_wake.cpp"
+  "${SLATE_ROOT}/src/settings_sync.cpp"
+  "${SLATE_ROOT}/third_party/bosch/bma_config.cpp"
+)
+target_include_directories(test_paint_drain_storm PRIVATE
+  "${SLATE_ROOT}/include"
+  "${SLATE_ROOT}/third_party/bosch"
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+target_compile_options(test_paint_drain_storm PRIVATE -Wall -Wextra -Wpedantic)
+slate_host_test(test_paint_drain_storm paint_drain_storm)
+
 # WDT withhold-on-hold (InfiniTime SystemTask). Compiles real src/wdt.cpp with
 # host-mapped RR0 and a fake board::button_raw().
 add_executable(test_wdt_hold

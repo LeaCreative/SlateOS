@@ -40,6 +40,13 @@ struct Hooks {
    */
   bool (*send_input)(const std::uint8_t* msg, std::size_t len, void* ctx) =
       nullptr;
+  /**
+   * Keep main.cpp's g_local_owns_screen in lock-step with Core (paint-in-drain
+   * M1). Post-drain flush gates on the main flag; enter_call / reclaim only
+   * used to set Core's flag — deferred CALL paint was then skipped. Null in
+   * host tests that do not model the dual flag.
+   */
+  void (*on_local_owns_changed)(bool owns, void* ctx) = nullptr;
   void* ctx = nullptr;
 };
 
@@ -115,7 +122,12 @@ public:
       forget_pushed_digest();
     }
     local_owns_screen_ = owns;
+    if (hooks_.on_local_owns_changed) {
+      hooks_.on_local_owns_changed(owns, hooks_.ctx);
+    }
   }
+
+  bool local_owns_screen() const { return local_owns_screen_; }
 
   /** True while firmware is being received; blocks local repaints entirely. */
   void set_updating(bool updating) { updating_ = updating; }
@@ -255,9 +267,6 @@ private:
   void save_settings();
   void dismiss_notif_detail_if_needed();
   void enter_call(const char* caller, std::uint8_t caller_len);
-  void enter_overlay(const char* headline, const char* label,
-                     std::uint8_t label_len, std::uint8_t haptic_pattern,
-                     bool use_popup_timeout);
   void end_call_screen();
   void buzz_short();
 

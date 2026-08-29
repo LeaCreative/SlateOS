@@ -147,8 +147,9 @@ Ingest on_system_message(Store* store, const std::uint8_t* msg, std::size_t len)
   Entry& e = store->entries[static_cast<std::uint8_t>(idx)];
   std::memset(&e, 0, sizeof(e));
   copy_str(e.key, kKeyCap, key, klen, &e.key_len);
-  // Silent is wire-only (reconnect bulk sync); do not retain it on the row.
-  e.flags = static_cast<std::uint8_t>(flags & ~kFlagSilent);
+  // Silent is wire-only (reconnect bulk sync); popup is also wire-only.
+  // Do not retain either on the row.
+  e.flags = static_cast<std::uint8_t>(flags & ~(kFlagSilent | kFlagPopup));
   e.category = category;
   e.monogram = mono;
   copy_str(e.title, kTitleCap, title, tlen, &e.title_len);

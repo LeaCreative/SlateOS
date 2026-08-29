@@ -205,43 +205,6 @@ fun WatchSettingsScreen(store: WatchSettingsStore) {
         }
 
         SettingCard {
-            ToggleRow(
-                title = "Calendar popup",
-                subtitle = "Full-screen EVENT alert before appointments " +
-                    "(needs calendar permission on the phone).",
-                checked = settings.calendarPopup,
-                onCheckedChange = { on -> store.edit { it.copy(calendarPopup = on) } },
-            )
-        }
-
-        SettingCard {
-            ToggleRow(
-                title = "Notification popup",
-                subtitle = "Also show loud notifications as a full-screen ALERT " +
-                    "(in addition to the notification shade).",
-                checked = settings.notifFullscreen,
-                onCheckedChange = { on -> store.edit { it.copy(notifFullscreen = on) } },
-            )
-        }
-
-        SettingCard {
-            Text("Popup dismiss", fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "How calendar and notification popups leave the screen. " +
-                    "Until OK keeps the alert up (and the display awake) until you tap OK. " +
-                    "A timed option auto-dismisses and hides the OK button.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
-            PopupTimeoutChips(
-                selected = settings.popupTimeoutS,
-                onSelect = { s -> store.edit { it.copy(popupTimeoutS = s) } },
-            )
-        }
-
-        SettingCard {
             Text("Link heartbeat", fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
             Text(
@@ -495,24 +458,6 @@ private fun HeartbeatChips(selected: Int, onSelect: (Int) -> Unit) {
                 selected = WatchSettings.clampHeartbeatPeriodS(selected) == secs,
                 onClick = { onSelect(secs) },
                 label = { Text(WatchSettings.heartbeatPeriodLabel(secs)) },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PopupTimeoutChips(selected: Int, onSelect: (Int) -> Unit) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        WatchSettings.POPUP_TIMEOUT_CHOICES.forEach { secs ->
-            FilterChip(
-                selected = WatchSettings.clampPopupTimeoutS(selected) == secs,
-                onClick = { onSelect(secs) },
-                label = { Text(WatchSettings.popupTimeoutLabel(secs)) },
             )
         }
     }

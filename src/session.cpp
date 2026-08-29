@@ -423,7 +423,14 @@ void Manager::on_display(const std::uint8_t* msg, std::size_t len,
   }
 
   const ApplyListResult ar = hooks_.apply_list(msg, len, hooks_.ctx);
-  if (ar != ApplyListResult::Ok) {
+  if (ar == ApplyListResult::Reject) {
+    return;
+  }
+  if (ar == ApplyListResult::Ignored) {
+    // ALERT/CALL held the panel; keep depth / Active unchanged but CREDIT so
+    // the phone does not stall its write window on a "successful" write.
+    last_hb_ms_ = now_ms;
+    send_credit();
     return;
   }
 
@@ -460,6 +467,11 @@ void Manager::tick(std::uint32_t now_ms) {
       hooks_.log("session: heartbeat timeout — pop remote", hooks_.ctx);
     }
     pop_remote_all(sdp::session_end_reason::TIMEOUT, true);
+    // Refresh the clock: without this, every subsequent 200 ms tick re-fires
+    // pop_remote_all and floods CONTROL CREDIT/SESSION_END forever — which is
+    // exactly what starved OTA ACK notifies once the phone paused HEARTBEATs
+    // for a transfer (N-21).
+    last_hb_ms_ = now_ms;
     return;
   }
   if (elapsed >= sdp::kHeartbeatStaleMs) {

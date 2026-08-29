@@ -2,12 +2,172 @@
 
 > **This file is the single point of truth for open work.** `issues.md` is older
 > and now partial; where they disagree, this file wins. Capability inventory
-> (what works today): [`capabilities.md`](capabilities.md). Updated
-> **26 August 2026**.
+> (what works today): [`capabilities.md`](capabilities.md). Durable failure
+> patterns (mandatory before paint/OTA/BLE/power work):
+> [`lessons-learned.md`](lessons-learned.md). Updated **27 August 2026**.
 
 ---
 
-## Current state (26 Aug 2026)
+## Current state (28 Aug 2026)
+
+### Paint-in-drain migration (m45 / p118) — landed
+
+SYSTEM stubs/Body, CALL enter, and SETTINGS_SYNC no longer call
+`show_current` on the AppInbox drain path — they `mark_paint_pending` and
+flush after drain (and after input). `on_local_owns_changed` keeps
+`g_local_owns_screen` in sync with Core (CALL over remote). 
+`kPaintDrainMigrationComplete = true`. Allowlist debt rows removed.
+Wrist: confirm UPSERT storm shade + CALL while launcher focused.
+
+### Agent enforcement + invariant tests (landed)
+
+Recurring blank-face / OTA / Ambient bugs returned because fixes were not
+enforced. **In tree:** `AGENTS.md`, Cursor rules + hooks
+(`docs/agent-enforcement.md`). **Invariant tests (CI on PC):**
+
+1. OTA N-19 — `OtaXferTest` methods named `N19 …`
+   (`.\gradlew.bat :sdp-tests:test --tests slate.ota.OtaXferTest`)
+2. Ambient m44 — `ambient_display_action` +
+   `ctest -R ambient_power_policy` (see `docs/invariant-tests-plan.md`)
+
+### Face blank after OTA / Ambient (m44 / p117)
+
+After a successful OTA the face showed for a few seconds then went black forever;
+swipes still worked; settings had `timeout=0` (Core never sleeps). Root: once
+Ready chose Ambient profile, `app_loop` called `power::enter(Ambient)`, which
+turns the backlight off and puts the LCD in SLPIN while Core still thinks
+`Power::Running`. `wake_display` only unsleeps the panel when Core was
+Sleeping, so paints were discarded forever. **m44**: enter `power::Ambient`
+only when Core is sleeping; if awake and still in Ambient, enter Active.
+Radio Ambient stays via `apply_profile` only. Companion **0.8.2-p117** (version
+bump for install). OTA lock-step remains **p116**.
+
+### OTA lock-step flood (p116)
+
+p115 radio/HB fixes helped stability, but ACK-refill + trailing CREDIT re-opened
+a **two-chunk window** against the one-slot inbox (N-19 again). Log: `acked`
+stuck (e.g. 14336) while phone alternately sent 14336 and 14848 forever.
+**p116**: hard lock-step — `sendable=0` while `sent != acked`; ignore CREDIT
+in flight; ACK syncs both pointers and opens exactly one chunk. Phone-only;
+reuse m43 zip (superseded by **m44** for the face blank).
+
+### OTA heartbeat + ACK stall (m43 / p115)
+
+Follow-up from OTA path review: p114 fixed ACK-without-CREDIT; mid-transfer
+CONTROL CREDIT every ~200 ms was the watch's 10 s HEARTBEAT drop firing
+repeatedly after OTA paused phone HBs (`benchmarkPaused`). **p115**: keep HB
+during OTA; SET_PROFILE Streaming with radio boost. **m43**: pet heartbeat
+while transfer active; one-shot last_hb refresh after drop so CREDIT cannot
+spam. Use **p115** for this OTA attempt; flash m43.
+
+### OTA ACK-without-CREDIT stall (m42 / p114) — superseded in part by m43/p115
+
+Mid-transfer stalls with only CONTROL CREDIT and rising resync counts were not
+quiet-RF luck: after each chunk the watch sent ACK then CREDIT as two notifies;
+NimBLE often dropped CREDIT. Phone kept `creditBytes=0` after ACK and parked
+for 5 s → false resync. BEGIN waited up to 8 s for *both* halves.
+**p114**: ACK refills the lock-step window; BEGIN proceeds on first half;
+re-assert Streaming; faster resync. **m42**: ACK-only window (CREDIT only if
+ACK cannot queue). OTA with **p114 first** (fixes this transfer on old
+firmware); then flash m42.
+
+### Popup / screen ownership rollback (m41 / p113)
+
+Full-screen notif ALERT and calendar EVENT overlays (and the m33–m40 paint
+experiments that followed) are **removed**. Baseline behaviour is pre-popup
+(`3e9b077`): notifs = DOUBLE + wake + shade; phone **CALL** via `enter_call`
+kept; variable heartbeat 2s/4s kept. Companion drops Cal/Notif/popup-hold UI
+and never raises `EVENT_ALERT` / `FLAG_POPUP`. Face stamp **0.1.0-m41**; APK
+**0.8.2-p113**.
+
+### Face blank after OTA reboot (m40 / p112) — superseded by m41 rollback
+
+m39: face flashed (old time) then stayed blank; swipes registered, no recovery.
+Root: m39 painted `show_watch_face` inline (blocked drain / one-slot inbox) and
+deferred launcher restore still had no **post-input** paint pass — SCREEN_POP
+sets paint_pending after the post-drain flush already ran. OTA latch also
+blocked `show_current` after banner.
+**m40**: never paint inside drain/link-up; second paint pass after input;
+`paint_local_now` / `show_current_ignore_updating` bypass OTA latch; clear latch
+on transfer end; CALL/ALERT flush post-drain once.
+**SDP OTA m40** + p112. Superseded: **OTA m41** instead.
+
+### Blank face / launcher dismiss regression (m39 / p111) — superseded by m40
+
+m38 still: blank or frozen face on notif (even with popup off), launcher swipe
+back blank until reboot; swipes register, tap does not recover. Root: deferred
+paint + digest coalesce + `backlight_deferred` — `show_watch_face` only
+`mark_paint_pending` but paint runs **before** input (launcher SCREEN_POP),
+so face never restored; stuck ALERT when popup toggled off mid-overlay.
+**m39**: `show_watch_face` paints inline; `enter_overlay` uses `show_current`
+like working CALL; remove deferred backlight; dismiss stale ALERT on non-popup
+stub; input recovery when remote_depth=0 but !local_owns.
+**SDP OTA m39** + p111. Face stamp must read **0.1.0-m39**.
+
+### Notif ALERT still frozen on m37 (m38 / p110) — superseded by m39
+
+Operator photo: stamp **0.1.0-m37**, clock stuck at 05:41 after Gmail
+`popup=1`. Post-OTA blank shorter; sleep notif needed swipe (Running+unlit).
+Root: first ALERT still deferred paint (unlike `enter_alert` / working CALL).
+**m38**: first overlay paints **inline** in `enter_overlay`; label spam still
+deferred; tap/swipe recovers deferred-backlight; ensure_backlight on miss.
+**SDP OTA m38** + p110. Face stamp must read **0.1.0-m38**.
+
+### Notif ALERT buzz / black / frozen face (m37 / p109)
+
+m36 still broken after OTA: lit black panel for 1–2 min (swipes work), then
+face; later notifs TRIPLE + frozen face, no ALERT. Log shows p108 popup UPSERT
++ SCREEN_POP during IMAGE_OK trial.
+**m37**: digest only after successful push; defer backlight until paint on
+wake-from-sleep; no full-screen ALERT while `trial_image`; ALERT/EVENT force
+white chrome; drop companion SCREEN_POP-before-UPSERT (AppInbox one-slot);
+skip FLAG_POPUP while OnTrial.
+**SDP OTA m37** + p109. Face stamp must read **0.1.0-m37**.
+
+### Notif ALERT buzz, frozen face (m36 / p108)
+
+m35 still: TRIPLE on popup UPSERT, face frozen (old pixels), no ALERT on LCD;
+vitals/heartbeats prove app task alive. Root cause: haptic runs inside drain
+while `repaint_now()`/`show_current()` no-op on `updating_`, stale
+`local_owns`, or digest — internal state is Call/ALERT but LCD never updates.
+**m36**: `flush_popup_overlay()` after every inbox drain (forces local owns,
+clears `updating_` gate, retries until overlay digest matches); tick watchdog
+when overlay digest still 0; companion logs `notif popup SCREEN_POP`.
+**SDP OTA m36** + p108. Confirm face stamp **0.1.0-m36** after OTA.
+
+### Notif ALERT buzz, frozen face (m35 / p107)
+
+m34 still: TRIPLE on notif popup (not phone CALL), face frozen until tap.
+Residual: (1) `on_call` gated on `Screen::Call` so ALERT blocked the next
+popup and shared state with CALL; (2) face diag band repainted every 2 s over
+overlays; (3) companion `pushNotifSnapshotToApp` after popup UPSERT flushed a
+Notifications DISPLAY under ALERT; (4) no SCREEN_POP when clearing phone stack.
+**m35**: `is_incoming_call_overlay()` for popup gating; `overlay_repaint_` +
+forced `repaint_now()` post-drain; block remote DISPLAY for all local panels;
+diag band Face-only; companion SCREEN_POP + skip snapshot on popup.
+**SDP OTA m35** + p107.
+
+### Notif ALERT buzz without paint (m34 / p106)
+
+m33 deferred paint; operator still saw TRIPLE vibe + frozen face. Residual:
+a phone DISPLAY in the same drain cleared `local_owns` after `enter_overlay`,
+so post-drain `show_current()` no-op'd while consuming `paint_pending`
+(screen stayed Call → clock band never updated). **m34**: ignore DISPLAY while
+Call/ALERT is up (`ApplyListResult::Ignored` + CREDIT); force reclaim before
+deferred paint; `show_watch_face` protects overlays even when the main-loop
+owns flag is stale; TIME_SYNC only `mark_paint_pending`. Companion bump p106.
+**SDP OTA m34** + p106.
+
+### Notif ALERT freezes face (m33 / p105)
+
+Operator after m32: TRIPLE vibe on UPSERT but face frozen minutes; tap/swipe
+unfreezes. Cause: `enter_overlay` called `show_current()` inside the inbox
+drain — each full-screen SPI paint ~200 ms, so a reconnect UPSERT storm
+stacked dozens of paints on the app task. **m33**: messages only
+`mark_paint_pending()`; app loop drains then paints once; sync
+`g_local_owns_screen` from Core so reclaim still reaches the LCD; coalesce
+ALERT buzzes. **p105**: per-key 15 s FLAG_POPUP debounce (stub still syncs).
+**SDP OTA m33** + p105. Superseded by m34 for buzz-without-paint.
 
 ### Popup hold Until OK / 4/8/12 s (`0.8.2-p103` / m31)
 
@@ -16,6 +176,16 @@ EVENT/ALERT overlays default to stay until OK (display stays awake). Companion
 auto-dismiss (OK button hidden). SETTINGS_SYNC **v8**; persist magic **SLT3**.
 Also fixes wake-before-paint ordering for ALERT from sleep. **SDP OTA m31**
 required (phone v8 alone will not apply on m30).
+
+### Notif ALERT not showing (m32 / p104)
+
+Operator: wake + short vibe, face only (not ALERT), face frozen ~2 min.
+Short vibe matches StubNew **without** popup (DOUBLE), not ALERT's TRIPLE_LONG —
+watch `notif_fullscreen` was off or the UPSERT was StubUpdate after silent sync.
+**m32**: UPSERT `FLAG_POPUP` from phone when Notif popup On; watch honors flag
+even if local setting stale; StubUpdate+flag also raises ALERT;
+`show_watch_face` no longer clobbers Call/EVENT/ALERT. Companion logs
+`notif UPSERT popup=1`. **SDP OTA m32** + p104. Superseded for freeze by m33.
 
 ### Heartbeat period setting (`0.8.2-p101` / m30)
 

@@ -227,32 +227,45 @@ class OtaSenderState(
     fun onWatchMessage(msg: OtaWatchMessage): OtaSendAction {
         return when (msg) {
             is OtaWatchMessage.Credit -> {
-                creditBytes = msg.credit.creditBytes
-                if (active && acknowledgedOffset == imageSize) {
-                    OtaSendAction.SendCommit(id)
-                } else if (active) {
-                    OtaSendAction.SendChunks(sentOffset, creditBytes)
-                } else {
-                    OtaSendAction.Wait
+                if (!active) {
+                    return OtaSendAction.Wait
                 }
+                if (acknowledgedOffset == imageSize) {
+                    return OtaSendAction.SendCommit(id)
+                }
+                // N-19 / N-21: never top-up credit while a chunk is in flight.
+                // ACK-refill + a trailing CREDIT used to advertise 1024 B against
+                // a one-slot inbox — the second chunk was dropped, the watch
+                // kept ACK'ing the same offset, and the phone flooded forever.
+                if (sentOffset != acknowledgedOffset) {
+                    return OtaSendAction.Wait
+                }
+                creditBytes = msg.credit.creditBytes.coerceAtLeast(0)
+                if (creditBytes <= 0) {
+                    creditBytes = OTA_WINDOW_BYTES
+                }
+                OtaSendAction.SendChunks(sentOffset, creditBytes)
             }
             is OtaWatchMessage.Ack -> {
                 if (msg.ack.id != id) {
                     return OtaSendAction.Fail("ACK for unknown id ${msg.ack.id}")
                 }
+                if (msg.ack.received > imageSize) {
+                    return OtaSendAction.Fail(
+                        "ACK offset ${msg.ack.received} beyond image size $imageSize",
+                    )
+                }
+                // Watch's received is authoritative: sync both pointers to it.
                 acknowledgedOffset = msg.ack.received
-                if (acknowledgedOffset > imageSize) {
-                    return OtaSendAction.Fail("ACK offset ${acknowledgedOffset} beyond image size $imageSize")
-                }
-                // Offset mismatch (idempotent resume hint): rewind sent pointer.
-                if (msg.ack.received < sentOffset) {
-                    sentOffset = msg.ack.received
-                }
+                sentOffset = msg.ack.received
                 if (acknowledgedOffset == imageSize) {
-                    OtaSendAction.SendCommit(id)
-                } else {
-                    OtaSendAction.SendChunks(sentOffset, creditBytes)
+                    creditBytes = 0
+                    return OtaSendAction.SendCommit(id)
                 }
+                // Lock-step window: ACK alone is enough to send the next chunk
+                // (CREDIT notify is optional and often dropped).
+                creditBytes = OTA_WINDOW_BYTES
+                OtaSendAction.SendChunks(sentOffset, creditBytes)
             }
             is OtaWatchMessage.Nak -> {
                 when (msg.nak.reason) {
@@ -284,13 +297,20 @@ class OtaSenderState(
      * Call this immediately after each [encodeChunk] call.
      */
     fun onChunkSent(bytes: Int) {
-        creditBytes -= bytes
+        creditBytes = (creditBytes - bytes).coerceAtLeast(0)
         sentOffset += bytes
     }
 
-    /** Number of bytes that can be sent right now without exceeding credit. */
+    /**
+     * Bytes that may go on the air right now. Hard lock-step with the
+     * single-slot AppInbox (N-19): nothing further until the watch ACKs.
+     */
     val sendable: Int
-        get() = minOf(creditBytes, imageSize - sentOffset)
+        get() {
+            if (sentOffset != acknowledgedOffset) return 0
+            return minOf(creditBytes, OTA_WINDOW_BYTES, imageSize - sentOffset)
+                .coerceAtLeast(0)
+        }
 }
 
 // ── Little-endian helpers ─────────────────────────────────────────────────────

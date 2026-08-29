@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "python .cursor/hooks/session_start_gates.py"
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "python .cursor/hooks/after_edit_gates.py"
+      }
+    ],
+    "stop": [
+      {
+        "command": "python .cursor/hooks/stop_gates.py",
+        "loop_limit": 1
+      }
+    ]
+  }
+}

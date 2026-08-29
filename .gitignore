@@ -55,6 +55,7 @@ google-services.json
 
 # --- Cursor internal plans (rules may stay) ---
 .cursor/plans/
+.cursor/hooks/.gated_edit_pending
 
 # --- Python ---
 __pycache__/
