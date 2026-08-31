@@ -36,6 +36,8 @@ object ScriptResources {
     const val HOME_MANIFEST = "/slate/subapps/home/manifest.json"
     const val HEALTH_MAIN = "/slate/subapps/health/main.js"
     const val HEALTH_MANIFEST = "/slate/subapps/health/manifest.json"
+    const val SLIDEPUZZLE_MAIN = "/slate/subapps/slidepuzzle/main.js"
+    const val SLIDEPUZZLE_MANIFEST = "/slate/subapps/slidepuzzle/manifest.json"
 
     fun read(path: String): String {
         val stream = ScriptResources::class.java.getResourceAsStream(path)
@@ -74,6 +76,7 @@ object ScriptResources {
             permissions = perms,
             allowedHosts = hosts,
             storageQuotaBytes = o.optInt("storageQuotaBytes", 256 * 1024),
+            swipeBack = o.optBoolean("swipeBack", true),
         )
     }
 }

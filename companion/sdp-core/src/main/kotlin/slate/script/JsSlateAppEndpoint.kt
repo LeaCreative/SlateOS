@@ -178,6 +178,7 @@ class JsSlateAppEndpoint(
                 minHostVersion = script.minHostVersion,
                 defaultPriority = PriorityClass.fromManifest(script.priority),
                 refresh = refresh,
+                swipeBack = script.swipeBack,
             )
         }
 

@@ -4,6 +4,12 @@ Phone-side adapter + local watch notification shade. The watch never receives
 raw Android notification objects — only channel-4 SYSTEM records (stubs and
 on-demand bodies) and, for calls, `CALL_ALERT` / `CALL_END`.
 
+**iOS (companion port):** no NLS equivalent. While **firmware is frozen**,
+the iOS app may only push SYSTEM for sources it can legally see (e.g.
+EventKit / CallKit / app-local) — not a full banner mirror. True iPhone
+notification parity needs **watch ANCS** later; see
+[`ios-port-plan.md`](ios-port-plan.md). Android stays NLS → SYSTEM.
+
 ## NotificationListenerService permission
 
 NLS access is **not** a runtime permission. `requestPermissions()` cannot grant it.

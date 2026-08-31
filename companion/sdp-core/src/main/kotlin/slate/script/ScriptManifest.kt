@@ -58,6 +58,11 @@ data class ScriptManifest(
     val allowedHosts: Set<String> = emptySet(),
     /** Max storage bytes — governor also enforces 256 KB hard cap. */
     val storageQuotaBytes: Int = 256 * 1024,
+    /**
+     * Host left-swipe → BACK. Default true. Set false when the app needs
+     * horizontal swipes (see [slate.host.AppManifest.swipeBack]).
+     */
+    val swipeBack: Boolean = true,
 ) {
     fun allows(p: ScriptPermission): Boolean = p in permissions
 }

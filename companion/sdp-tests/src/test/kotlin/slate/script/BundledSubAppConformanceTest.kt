@@ -44,6 +44,7 @@ class BundledSubAppConformanceTest {
         Demo(ScriptResources.ALARMS_MANIFEST, "slate.alarms"),
         Demo(ScriptResources.HOME_MANIFEST, "slate.home"),
         Demo(ScriptResources.HEALTH_MANIFEST, "slate.health"),
+        Demo(ScriptResources.SLIDEPUZZLE_MANIFEST, "slate.slidepuzzle"),
     )
 
     private val entryScripts = mapOf(
@@ -61,6 +62,7 @@ class BundledSubAppConformanceTest {
         ScriptResources.ALARMS_MANIFEST to ScriptResources.ALARMS_MAIN,
         ScriptResources.HOME_MANIFEST to ScriptResources.HOME_MAIN,
         ScriptResources.HEALTH_MANIFEST to ScriptResources.HEALTH_MAIN,
+        ScriptResources.SLIDEPUZZLE_MANIFEST to ScriptResources.SLIDEPUZZLE_MAIN,
     )
 
     private fun parse(res: String): PackageManifest =

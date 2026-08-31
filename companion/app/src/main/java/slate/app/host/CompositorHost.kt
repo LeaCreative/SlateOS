@@ -17,6 +17,7 @@ import slate.app.apps.NotificationsApp
 import slate.app.apps.TestApp
 import slate.app.camera.CameraPreviewSession
 import slate.app.link.LinkContention
+import slate.app.link.LinkForegroundService
 import slate.app.link.LinkLog
 import slate.app.link.PackageUpdateGate
 import slate.app.link.PhoneId
@@ -227,6 +228,8 @@ class CompositorHost(
     private var lastPushAtMs: Long = 0L
     /** Last forced TX CCCD bounce for Connected-without-HELLO recovery. */
     private var lastHelloDesyncBounceMs: Long = 0L
+    /** Last full GATT reconnect for HELLO recovery (rate-limited). */
+    private var lastHelloReconnectMs: Long = 0L
     /**
      * Swipe-to-launcher while GATT is up but HELLO has not finished (Connected).
      * [pushToWatch] drops until Ready, so without this the gesture is a silent
@@ -435,6 +438,19 @@ class CompositorHost(
         onSettingsSync(msg)
         onVitals(msg)
         val result = session.onControlMessage(msg)
+        if (msg.isNotEmpty() &&
+            (msg[0].toInt() and 0xFF) == SdpWire.ControlOp.HELLO_OFFER
+        ) {
+            val offer = session.helloOffer
+            if (offer != null) {
+                LinkLog.i(
+                    "HELLO_OFFER fw=${offer.fwMajor}.${offer.fwMinor}.${offer.fwPatch} " +
+                        "proto=${offer.protocolVersion} — ACCEPT queued",
+                )
+            } else {
+                LinkLog.w("HELLO_OFFER received but parse failed (len=${msg.size})")
+            }
+        }
         for (out in result.outbound) {
             gatt.sendMessage(SdpFrame.CHAN_CONTROL, out)
         }
@@ -816,24 +832,36 @@ class CompositorHost(
             scrollPosDebounceJob = null
             // Swipe right-to-left:
             //   • Face (no focused app) / launcher → open or re-focus launcher
-            //   • Any other focused sub-app → BACK (detail→list→relinquish)
+            //   • Focused app with swipeBack (default) → BACK (detail→list→relinquish)
+            //   • Focused app with swipeBack=false → pass LEFT through (e.g. Slide Puzzle)
             // Face→Settings→Launcher keep their dedicated gestures on the watch;
             // this host intercept must not steal BACK from notification detail.
             if (input.op == SdpWire.InputOp.SWIPE &&
                 input.dir == SdpWire.SwipeDir.LEFT
             ) {
                 val focused = compositor.focusedAppId
-                if (focused == null || focused == LauncherApp.APP_ID) {
-                    LinkLog.i("swipe LEFT — opening launcher " +
-                        "(focused=$focused)")
-                    openLauncher()
-                } else {
-                    LinkLog.i("swipe LEFT — BACK for focused=$focused")
-                    compositor.dispatchInput(
-                        HostInbound.Input(op = SdpWire.InputOp.BACK),
-                    )
+                when {
+                    focused == null || focused == LauncherApp.APP_ID -> {
+                        LinkLog.i("swipe LEFT — opening launcher " +
+                            "(focused=$focused)")
+                        openLauncher()
+                        return@launch
+                    }
+                    compositor.focusedSwipeBackEnabled() -> {
+                        LinkLog.i("swipe LEFT — BACK for focused=$focused")
+                        compositor.dispatchInput(
+                            HostInbound.Input(op = SdpWire.InputOp.BACK),
+                        )
+                        return@launch
+                    }
+                    else -> {
+                        LinkLog.i(
+                            "swipe LEFT — passed to focused=$focused " +
+                                "(manifest swipeBack=false)",
+                        )
+                        // Fall through to dispatchInput(input) as LEFT.
+                    }
                 }
-                return@launch
             }
             if (input.op == SdpWire.InputOp.SWIPE) {
                 // Every swipe that is not the launcher gesture, so a direction
@@ -935,6 +963,18 @@ class CompositorHost(
             // is not — a wedged CCCD bounce leaves this state permanent. Force
             // a fresh TX subscribe edge rather than no-op "already in flight".
             gatt.forceResubscribeTx()
+            // If the bounce reports success but HELLO never arrives (bonded
+            // CCCD restore / stack desync), escalate to a full GATT reconnect
+            // so the launcher is not stuck deferred forever.
+            scope.launch {
+                delay(HELLO_BOUNCE_VERIFY_MS)
+                if (session.state == SessionClient.State.Ready) return@launch
+                if (session.state != SessionClient.State.Connected) return@launch
+                recoverHelloByReconnect(
+                    "post-bounce still Connected helloOffer=" +
+                        (session.helloOffer != null),
+                )
+            }
             return
         }
         pendingLauncherOpen = false
@@ -1853,7 +1893,43 @@ class CompositorHost(
                 )
                 gatt.resubscribeTx()
             }
+            if (session.state == SessionClient.State.Connected) {
+                recoverHelloByReconnect("watchdog exhausted after $HELLO_BOUNCE_MAX bounces")
+            }
         }
+    }
+
+    /**
+     * CCCD bounce did not negotiate a session — tear GATT and connect again.
+     *
+     * Bonded phones can report a successful 0→1 CCCD write without the watch
+     * emitting HELLO_OFFER. Swipe-left then stays deferred forever. A forced
+     * reconnect recreates the SUBSCRIBE edge from a cold subscribe path.
+     */
+    private fun recoverHelloByReconnect(reason: String) {
+        if (session.state == SessionClient.State.Ready) return
+        val now = System.currentTimeMillis()
+        if (now - lastHelloReconnectMs < HELLO_RECONNECT_MIN_MS) {
+            LinkLog.i("HELLO reconnect skipped — too soon ($reason)")
+            return
+        }
+        val addr = SharedLink.associatedAddress
+            ?: gatt.metrics.value.deviceAddress.takeIf { it.isNotBlank() }
+        if (addr == null) {
+            LinkLog.w("HELLO reconnect: no address ($reason)")
+            return
+        }
+        lastHelloReconnectMs = now
+        helloBounceAttempts = 0
+        // Keep pendingLauncherOpen so Ready-edge flush opens the drawer after
+        // the new HELLO completes.
+        LinkLog.w("HELLO recovery — force reconnect ($reason) addr=$addr")
+        LinkForegroundService.start(
+            context,
+            address = addr,
+            force = true,
+            autoConnect = false,
+        )
     }
 
     private fun cancelHelloWatchdog() {
@@ -1866,6 +1942,9 @@ class CompositorHost(
         private const val HELLO_WATCHDOG_MS = 2_000L
         private const val HELLO_BOUNCE_MAX = 3
         private const val HELLO_DESYNC_BOUNCE_MIN_MS = 3_000L
+        /** Wait after a deferred-launcher CCCD bounce before escalating. */
+        private const val HELLO_BOUNCE_VERIFY_MS = 2_000L
+        private const val HELLO_RECONNECT_MIN_MS = 15_000L
         /**
          * Coalesce SCROLL_POS steps from one flick into a single synthetic swipe.
          * Firmware often emits 2–3 offset updates ~200 ms apart per gesture.

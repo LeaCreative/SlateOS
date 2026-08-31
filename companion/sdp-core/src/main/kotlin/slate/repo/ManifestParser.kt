@@ -119,6 +119,9 @@ object ManifestParser {
             requires = requires,
             icon = o.optString("icon", "icon.png"),
             storageQuotaBytes = o.optInt("storageQuotaBytes", 256 * 1024).coerceIn(0, 256 * 1024),
+            // Default true preserves launcher / list BACK behaviour. Only
+            // apps that need left as a game input (e.g. Slide Puzzle) opt out.
+            swipeBack = o.optBoolean("swipeBack", true),
         )
     }
 

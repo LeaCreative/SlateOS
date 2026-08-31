@@ -80,6 +80,15 @@ class Compositor(
     val focusedAppId: String? get() = stack.lastOrNull()?.appId
     val focusedPriority: PriorityClass? get() = stack.lastOrNull()?.priority
 
+    /**
+     * Whether the host should convert left-swipe → BACK for the focused app.
+     * Apps with [AppManifest.swipeBack] false own the horizontal swipe instead.
+     */
+    fun focusedSwipeBackEnabled(): Boolean {
+        val id = focusedAppId ?: return true
+        return apps[id]?.endpoint?.manifest?.swipeBack ?: true
+    }
+
     private fun notifyFocusChanged() {
         onFocusChanged(focusedAppId)
     }

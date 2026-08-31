@@ -1,0 +1,207 @@
+[
+  {
+    "seed": 1,
+    "n": 4,
+    "band": "MEDIUM",
+    "goalMode": "SIMULTANEOUS",
+    "walls": [
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+    ],
+    "groupCells": [
+      [
+        9,
+        7
+      ],
+      [
+        14,
+        5
+      ]
+    ],
+    "groupInitial": [
+      0,
+      0
+    ],
+    "moverColours": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "moverStart": [
+      6,
+      12,
+      7,
+      10
+    ],
+    "goalColour": [
+      -1,
+      1,
+      1,
+      -1,
+      -1,
+      0,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      0,
+      -1,
+      -1,
+      -1,
+      -1
+    ],
+    "optimalDepth": 14,
+    "reachable": 4068
+  },
+  {
+    "seed": 2,
+    "n": 4,
+    "band": "MEDIUM",
+    "goalMode": "SIMULTANEOUS",
+    "walls": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      1,
+      0
+    ],
+    "groupCells": [
+      [
+        6,
+        8
+      ],
+      [
+        1,
+        13
+      ]
+    ],
+    "groupInitial": [
+      1,
+      0
+    ],
+    "moverColours": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "moverStart": [
+      7,
+      11,
+      4,
+      5
+    ],
+    "goalColour": [
+      -1,
+      -1,
+      -1,
+      1,
+      0,
+      1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      0,
+      -1,
+      -1,
+      -1
+    ],
+    "optimalDepth": 13,
+    "reachable": 4556
+  },
+  {
+    "seed": 3,
+    "n": 4,
+    "band": "MEDIUM",
+    "goalMode": "SIMULTANEOUS",
+    "walls": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0
+    ],
+    "groupCells": [
+      [
+        6,
+        0
+      ]
+    ],
+    "groupInitial": [
+      0
+    ],
+    "moverColours": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "moverStart": [
+      10,
+      13,
+      5,
+      14
+    ],
+    "goalColour": [
+      -1,
+      0,
+      -1,
+      -1,
+      -1,
+      1,
+      -1,
+      -1,
+      -1,
+      -1,
+      0,
+      -1,
+      -1,
+      -1,
+      1,
+      -1
+    ],
+    "optimalDepth": 14,
+    "reachable": 986
+  }
+]

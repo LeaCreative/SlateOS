@@ -246,6 +246,7 @@ change behaviour (HB pet, ACK shape, Ambient), bump firmware.
 | [`invariant-tests-plan.md`](invariant-tests-plan.md) | **Landed:** N-19 `OtaXferTest` + m44 `ambient_power_policy` host test |
 | [`paint-in-drain-analysis-plan.md`](paint-in-drain-analysis-plan.md) | **Migrated m45** — drain local paint → `mark_paint_pending`; sim harness gated |
 | [`paint-in-drain-allowlist.md`](paint-in-drain-allowlist.md) | DISPLAY `apply_list` + input-only `end_call_screen` |
+| [`ios-port-plan.md`](ios-port-plan.md) | **Planned:** KMP `sdp-core` + iOS shell; **firmware frozen** (ANCS later) |
 | [`issue-prompts-open.md`](issue-prompts-open.md) | Current open work + recent fix notes |
 | [`capabilities.md`](capabilities.md) | What is claimed working |
 | [`ble.md`](ble.md) | GATT, profiles, Ambient radio |

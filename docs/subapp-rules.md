@@ -76,6 +76,9 @@ The list is replayed **once per tile, 30 times**. Budget accordingly.
   compositor path; slow handlers stall the watch's screen, not just yours.
 - **MUST** handle `ev.op === 0x06` (BACK) by relinquishing focus, or the user
   can only leave via the side button.
+- **MAY** set `"swipeBack": false` in `manifest.json` when the app needs
+  left/right swipes as input. Default is true: the host turns left-swipe into
+  BACK. With the flag false, leave via the side button only.
 - **SHOULD** treat `onFocus` as "build my screen from scratch" — it may be
   called repeatedly, including when the user re-opens the launcher.
 

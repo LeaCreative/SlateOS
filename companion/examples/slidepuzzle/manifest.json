@@ -1,0 +1,15 @@
+{
+  "id": "slate.slidepuzzle",
+  "name": "Slide Puzzle",
+  "version": "1.0.1",
+  "entry": "main.js",
+  "minProtocolVersion": 1,
+  "minHostVersion": "0.1",
+  "priority": "normal",
+  "refreshPolicy": "on-change",
+  "permissions": [
+    "storage"
+  ],
+  "allowedHosts": [],
+  "swipeBack": false
+}

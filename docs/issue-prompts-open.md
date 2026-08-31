@@ -8,7 +8,22 @@
 
 ---
 
-## Current state (28 Aug 2026)
+## Current state (30 Aug 2026)
+
+### Slide Puzzle JS sub-app (companion p121)
+
+`slate.slidepuzzle` — Medium 4×4 SIMULTANEOUS; `swipeBack: false`. Exit via
+side button. Host HELLO recovery: if deferred launcher CCCD bounce leaves
+session `Connected` with no `HELLO_OFFER`, force GATT reconnect (p121).
+
+### iOS companion port (planned — companion only; firmware frozen)
+
+KMP shared `sdp-core`, thin Android/iOS shells. **No SlateOS / firmware
+work** (ANCS deferred until firmware unfreezes). Plan:
+[`ios-port-plan.md`](ios-port-plan.md). Phase 0 = extract KMP; Phase 1 =
+iOS MVP (link/DISPLAY/OTA/bundled JS); Phase 2 = limited iOS SYSTEM
+bridges (EventKit/CallKit), not full notification mirror. Android changes
+only as needed for shared seams.
 
 ### Paint-in-drain migration (m45 / p118) — landed
 
@@ -29,6 +44,15 @@ enforced. **In tree:** `AGENTS.md`, Cursor rules + hooks
    (`.\gradlew.bat :sdp-tests:test --tests slate.ota.OtaXferTest`)
 2. Ambient m44 — `ambient_display_action` +
    `ctest -R ambient_power_policy` (see `docs/invariant-tests-plan.md`)
+
+### HELLO / launcher deferred after CCCD bounce (p121)
+
+Swipe-left logged `deferred until Ready (session=Connected)` while TX CCCD
+bounce completed with no `HELLO_OFFER`. p121 escalates: ~2 s after a deferred
+launcher bounce still `Connected` → force GATT reconnect (also when the
+HELLO watchdog exhausts its 3 bounces). Log line on parsed `HELLO_OFFER`.
+
+---
 
 ### Face blank after OTA / Ambient (m44 / p117)
 

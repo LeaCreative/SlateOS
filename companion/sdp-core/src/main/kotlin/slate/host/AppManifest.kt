@@ -52,4 +52,10 @@ data class AppManifest(
     val minHostVersion: String = "0.1",
     val defaultPriority: PriorityClass = PriorityClass.NORMAL,
     val refresh: RefreshPolicy = RefreshPolicy.OnChange,
+    /**
+     * When true (default), the host turns a left swipe into BACK while this
+     * app is focused. Games that need horizontal swipes set this false in
+     * `manifest.json` and leave via the side button (BACK) instead.
+     */
+    val swipeBack: Boolean = true,
 )

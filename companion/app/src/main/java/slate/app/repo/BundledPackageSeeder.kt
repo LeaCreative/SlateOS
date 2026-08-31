@@ -119,6 +119,12 @@ object BundledPackageSeeder {
             ScriptResources.HEALTH_MAIN,
             setOf(ScriptPermission.HealthRead),
         ),
+        Bundled(
+            "slate.slidepuzzle",
+            ScriptResources.SLIDEPUZZLE_MANIFEST,
+            ScriptResources.SLIDEPUZZLE_MAIN,
+            setOf(ScriptPermission.Storage),
+        ),
     )
 
     fun ensureOfficialDemos(context: Context): Int {

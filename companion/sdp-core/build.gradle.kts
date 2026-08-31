@@ -67,6 +67,9 @@ tasks.processResources {
     from("$rootDir/examples/health") {
         into("slate/subapps/health")
     }
+    from("$rootDir/examples/slidepuzzle") {
+        into("slate/subapps/slidepuzzle")
+    }
 }
 
 tasks.test {

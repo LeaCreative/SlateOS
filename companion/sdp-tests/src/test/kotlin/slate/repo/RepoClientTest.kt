@@ -34,6 +34,30 @@ class ManifestParserTest {
     }
 
     @Test
+    fun swipeBackDefaultsTrueAndCanOptOut() {
+        val def = ManifestParser.parse(
+            """
+            {
+              "id": "a", "name": "A", "version": "1",
+              "minProtocolVersion": 1, "minHostVersion": "0.1"
+            }
+            """.trimIndent(),
+        )
+        assertTrue(def.swipeBack)
+        val game = ManifestParser.parse(
+            """
+            {
+              "id": "slate.slidepuzzle", "name": "Slide Puzzle", "version": "1",
+              "minProtocolVersion": 1, "minHostVersion": "0.1",
+              "swipeBack": false
+            }
+            """.trimIndent(),
+        )
+        assertFalse(game.swipeBack)
+        assertFalse(game.toScriptManifest().swipeBack)
+    }
+
+    @Test
     fun rejectsMissingRequired() {
         assertFailsWith<ManifestException> {
             ManifestParser.parse("""{"id":"x","name":"n","version":"1"}""")

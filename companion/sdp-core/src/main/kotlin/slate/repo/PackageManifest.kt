@@ -27,6 +27,11 @@ data class PackageManifest(
     val requires: Set<String> = emptySet(),
     val icon: String = "icon.png",
     val storageQuotaBytes: Int = 256 * 1024,
+    /**
+     * When false, the host does not turn left-swipe into BACK while focused —
+     * the app receives the swipe. Exit via side-button BACK instead.
+     */
+    val swipeBack: Boolean = true,
 ) {
     fun toScriptManifest(): ScriptManifest = ScriptManifest(
         id = id,
@@ -41,6 +46,7 @@ data class PackageManifest(
         permissions = permissions,
         allowedHosts = allowedHosts,
         storageQuotaBytes = storageQuotaBytes,
+        swipeBack = swipeBack,
     )
 }
 
