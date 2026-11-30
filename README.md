@@ -2,6 +2,8 @@
 
 **Open-source thin-client smartwatch firmware for the [PineTime](https://pine64.org/devices/pinetime/), plus an Android companion app and a JS sub-app ecosystem.**
 
+Please feel free to tip my work! [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/T0O52BJTUN)
+
 <img src="/docs/images/face.jpg"
      alt="Watch face on PineTime"
      width="200">
