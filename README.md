@@ -2,7 +2,7 @@
 
 **Open-source thin-client smartwatch firmware for the [PineTime](https://pine64.org/devices/pinetime/), plus an Android companion app and a JS sub-app ecosystem.**
 
-**Please feel free to tip my work!**
+**Please feel free to tip my work! [And wishlist my games on Steam](https://store.steampowered.com/app/3916360/Lightyears_of_Fervent_Warfare/)!**
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/T0O52BJTUN)
 
